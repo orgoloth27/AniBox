@@ -1,0 +1,904 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Bookmark,
+  BookOpen,
+  Calendar,
+  Cloud,
+  Compass,
+  Film,
+  ListChecks,
+  Loader2,
+  LogIn,
+  LogOut,
+  Plus,
+  Search,
+  Sparkles,
+} from "lucide-react";
+import type { EntryStatus, MediaItem, MediaType, UserEntry } from "@/lib/types";
+import {
+  createSupabaseBrowserClient,
+  isSupabaseConfigured,
+} from "@/lib/supabase/client";
+import { AuthModal } from "./AuthModal";
+import { LogModal } from "./LogModal";
+import { StarRatingDisplay } from "./StarRating";
+
+type MainTab = "explore" | "list" | "diary";
+type MediaFilter = "ALL" | MediaType;
+type StatusFilter = "ALL" | EntryStatus;
+
+const STORAGE_KEY = "anibox_entries_v1";
+
+const STATUS_LABELS: Record<EntryStatus, string> = {
+  WATCHLIST: "Watchlist",
+  IN_PROGRESS: "En cours",
+  COMPLETED: "Terminé",
+  DROPPED: "Abandonné",
+};
+
+const STATUS_BADGE_CLASS: Record<EntryStatus, string> = {
+  WATCHLIST: "bg-[#40bcf4]/20 text-[#40bcf4] border-[#40bcf4]/40",
+  IN_PROGRESS: "bg-[#ff8000]/20 text-[#ff8000] border-[#ff8000]/40",
+  COMPLETED: "bg-[#00e054]/20 text-[#00e054] border-[#00e054]/40",
+  DROPPED: "bg-rose-500/20 text-rose-400 border-rose-500/40",
+};
+
+function formatProgress(entry: UserEntry): string | null {
+  if (entry.mediaType === "ANIME") {
+    if (entry.progressEpisodes <= 0) return null;
+    const total = entry.media.episodes ? `/${entry.media.episodes}` : "";
+    return `Ép. ${entry.progressEpisodes}${total}`;
+  }
+  const parts: string[] = [];
+  if (entry.progressVolumes > 0) parts.push(`T.${entry.progressVolumes}`);
+  if (entry.progressChapters > 0) parts.push(`Ch.${entry.progressChapters}`);
+  return parts.length ? parts.join(" · ") : null;
+}
+
+export function AniBoxApp() {
+  const [activeTab, setActiveTab] = useState<MainTab>("explore");
+  const [mediaFilter, setMediaFilter] = useState<MediaFilter>("ALL");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+
+  const [results, setResults] = useState<MediaItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [entries, setEntries] = useState<Record<number, UserEntry>>({});
+  const [hydrated, setHydrated] = useState(false);
+  const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
+
+  const [authUser, setAuthUser] = useState<{ id: string; email: string } | null>(
+    null
+  );
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const supabaseReady = isSupabaseConfigured();
+
+  const loadCloudEntries = useCallback(async () => {
+    try {
+      const res = await fetch("/api/entries");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.mode === "supabase" && Array.isArray(data.entries)) {
+        const map: Record<number, UserEntry> = {};
+        for (const entry of data.entries as UserEntry[]) {
+          map[entry.anilistId] = entry;
+        }
+        setEntries(map);
+      }
+    } catch {
+      // Keep current entries if network fails
+    }
+  }, []);
+
+  // Watch Supabase Auth session if configured
+  useEffect(() => {
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) return;
+
+    supabase.auth.getUser().then(({ data }) => {
+      if (data.user) {
+        setAuthUser({ id: data.user.id, email: data.user.email ?? "" });
+        void loadCloudEntries();
+      }
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        setAuthUser({ id: session.user.id, email: session.user.email ?? "" });
+        void loadCloudEntries();
+      } else {
+        setAuthUser(null);
+      }
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, [loadCloudEntries]);
+
+  const syncEntryToCloud = useCallback(
+    async (entry: UserEntry) => {
+      if (!authUser) return;
+      try {
+        const res = await fetch("/api/entries", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            anilistId: entry.anilistId,
+            mediaType: entry.mediaType,
+            status: entry.status,
+            progressEpisodes: entry.progressEpisodes,
+            progressChapters: entry.progressChapters,
+            progressVolumes: entry.progressVolumes,
+            rating: entry.rating,
+            review: entry.review,
+            media: {
+              titleRomaji: entry.media.titleRomaji,
+              titleEnglish: entry.media.titleEnglish,
+              coverUrl: entry.media.coverUrl,
+              bannerUrl: entry.media.bannerUrl,
+              format: entry.media.format,
+              seasonYear: entry.media.seasonYear,
+              episodes: entry.media.episodes,
+              chapters: entry.media.chapters,
+              volumes: entry.media.volumes,
+              averageScore: entry.media.averageScore,
+            },
+          }),
+        });
+        if (!res.ok) {
+          setSyncNotice("Synchronisation cloud en attente (erreur réseau).");
+        } else {
+          setSyncNotice(null);
+        }
+      } catch {
+        setSyncNotice("Synchronisation cloud impossible momentanément.");
+      }
+    },
+    [authUser]
+  );
+
+  const deleteEntryFromCloud = useCallback(
+    async (anilistId: number) => {
+      if (!authUser) return;
+      try {
+        await fetch(`/api/entries?anilistId=${anilistId}`, { method: "DELETE" });
+      } catch {
+        setSyncNotice("Suppression cloud impossible momentanément.");
+      }
+    },
+    [authUser]
+  );
+
+  const handleSignOut = async () => {
+    const supabase = createSupabaseBrowserClient();
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    setAuthUser(null);
+  };
+
+  // Load saved entries from localStorage on mount
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      try {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Record<number, UserEntry>;
+          setEntries(parsed);
+        }
+      } catch {
+        // Ignore corrupt local storage
+      } finally {
+        setHydrated(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Persist entries to localStorage
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [entries, hydrated]);
+
+  // Debounce search input
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(query.trim()), 350);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  // Fetch AniList search/trending via our cached server route
+  useEffect(() => {
+    if (activeTab !== "explore") return;
+    const controller = new AbortController();
+
+    async function load() {
+      setLoading(true);
+      setError(null);
+      try {
+        const params = new URLSearchParams({ type: mediaFilter });
+        if (debouncedQuery) params.set("q", debouncedQuery);
+        const res = await fetch(`/api/media/search?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Erreur lors du chargement.");
+        }
+        if (!controller.signal.aborted) {
+          setResults(data.items ?? []);
+        }
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setError(
+          err instanceof Error ? err.message : "Impossible de joindre AniList."
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void load();
+    return () => {
+      controller.abort();
+    };
+  }, [activeTab, debouncedQuery, mediaFilter]);
+
+  const handleSaveEntry = (entry: UserEntry) => {
+    setEntries((prev) => ({ ...prev, [entry.anilistId]: entry }));
+    void syncEntryToCloud(entry);
+    setSelectedMedia(null);
+  };
+
+  const handleDeleteEntry = (anilistId: number) => {
+    setEntries((prev) => {
+      const next = { ...prev };
+      delete next[anilistId];
+      return next;
+    });
+    void deleteEntryFromCloud(anilistId);
+    setSelectedMedia(null);
+  };
+
+  const handleQuickWatchlist = (item: MediaItem, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const existing = entries[item.id];
+    const now = new Date().toISOString();
+    if (existing?.status === "WATCHLIST") {
+      handleDeleteEntry(item.id);
+      return;
+    }
+    const nextEntry: UserEntry = {
+      anilistId: item.id,
+      mediaType: item.type,
+      status: "WATCHLIST",
+      progressEpisodes: existing?.progressEpisodes ?? 0,
+      progressChapters: existing?.progressChapters ?? 0,
+      progressVolumes: existing?.progressVolumes ?? 0,
+      rating: existing?.rating ?? null,
+      review: existing?.review ?? "",
+      loggedAt: existing?.loggedAt ?? now,
+      updatedAt: now,
+      media: item,
+    };
+    setEntries((prev) => ({ ...prev, [item.id]: nextEntry }));
+    void syncEntryToCloud(nextEntry);
+  };
+
+  const handleQuickIncrement = (entry: UserEntry, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const now = new Date().toISOString();
+    if (entry.mediaType === "ANIME") {
+      const nextEp = entry.media.episodes
+        ? Math.min(entry.media.episodes, entry.progressEpisodes + 1)
+        : entry.progressEpisodes + 1;
+      const isDone = Boolean(entry.media.episodes && nextEp >= entry.media.episodes);
+      const nextEntry: UserEntry = {
+        ...entry,
+        progressEpisodes: nextEp,
+        status: isDone ? "COMPLETED" : "IN_PROGRESS",
+        updatedAt: now,
+      };
+      setEntries((prev) => ({ ...prev, [entry.anilistId]: nextEntry }));
+      void syncEntryToCloud(nextEntry);
+    } else {
+      const nextEntry: UserEntry = {
+        ...entry,
+        progressVolumes: entry.progressVolumes + 1,
+        status: "IN_PROGRESS",
+        updatedAt: now,
+      };
+      setEntries((prev) => ({ ...prev, [entry.anilistId]: nextEntry }));
+      void syncEntryToCloud(nextEntry);
+    }
+  };
+
+  const handleSelectRelated = async (id: number) => {
+    try {
+      const res = await fetch(`/api/media/${id}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.item) setSelectedMedia(data.item);
+    } catch {
+      // Ignore network errors
+    }
+  };
+
+  const allEntries = useMemo(
+    () =>
+      Object.values(entries).sort(
+        (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+      ),
+    [entries]
+  );
+
+  const filteredEntries = useMemo(() => {
+    return allEntries.filter((entry) => {
+      if (mediaFilter !== "ALL" && entry.mediaType !== mediaFilter) return false;
+      if (statusFilter !== "ALL" && entry.status !== statusFilter) return false;
+      return true;
+    });
+  }, [allEntries, mediaFilter, statusFilter]);
+
+  const listCounts = useMemo(() => {
+    let completed = 0;
+    let watchlist = 0;
+    let inProgress = 0;
+    let dropped = 0;
+    let total = 0;
+    for (const e of allEntries) {
+      if (mediaFilter !== "ALL" && e.mediaType !== mediaFilter) continue;
+      total++;
+      if (e.status === "COMPLETED") completed++;
+      else if (e.status === "WATCHLIST") watchlist++;
+      else if (e.status === "IN_PROGRESS") inProgress++;
+      else if (e.status === "DROPPED") dropped++;
+    }
+    return { completed, watchlist, inProgress, dropped, total };
+  }, [allEntries, mediaFilter]);
+
+  const stats = useMemo(() => {
+    let completed = 0;
+    let watchlist = 0;
+    let inProgress = 0;
+    for (const e of allEntries) {
+      if (e.status === "COMPLETED") completed++;
+      else if (e.status === "WATCHLIST") watchlist++;
+      else if (e.status === "IN_PROGRESS") inProgress++;
+    }
+    return { completed, watchlist, inProgress, total: allEntries.length };
+  }, [allEntries]);
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      {/* Sticky Letterboxd-style Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#14181c]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3">
+          {/* Brand */}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("explore");
+                setQuery("");
+              }}
+              className="flex items-center gap-2 text-left"
+            >
+              <span className="flex items-center gap-1">
+                <span className="h-3 w-3 rounded-full bg-[#ff8000]" />
+                <span className="h-3 w-3 rounded-full bg-[#00e054]" />
+                <span className="h-3 w-3 rounded-full bg-[#40bcf4]" />
+              </span>
+              <span className="text-lg font-extrabold tracking-tight text-white">
+                AniBox
+              </span>
+            </button>
+
+            <span className="hidden rounded-full border border-slate-700 bg-slate-800/70 px-2 py-0.5 text-[10px] font-medium text-slate-400 sm:inline-flex sm:items-center sm:gap-1">
+              {authUser ? (
+                <>
+                  <Cloud className="h-3 w-3 text-[#00e054]" />
+                  Supabase
+                </>
+              ) : (
+                "Mode local"
+              )}
+            </span>
+          </div>
+
+          {/* Navigation tabs */}
+          <nav className="flex items-center gap-1 rounded-xl border border-slate-800 bg-[#1c2228] p-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab("explore")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                activeTab === "explore"
+                  ? "bg-[#2c3440] text-white"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <Compass className="h-3.5 w-3.5" />
+              Explorer
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("list")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                activeTab === "list"
+                  ? "bg-[#2c3440] text-white"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <ListChecks className="h-3.5 w-3.5" />
+              Ma Liste
+              {stats.total > 0 && (
+                <span className="rounded-full bg-[#00e054]/20 px-1.5 text-[10px] text-[#00e054]">
+                  {stats.total}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("diary")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                activeTab === "diary"
+                  ? "bg-[#2c3440] text-white"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <Calendar className="h-3.5 w-3.5" />
+              Journal
+            </button>
+          </nav>
+
+          {/* Quick stats + Auth button */}
+          <div className="flex items-center gap-3">
+            <div className="hidden items-center gap-4 text-xs text-slate-400 lg:flex">
+              <span>
+                <strong className="text-[#00e054]">{stats.completed}</strong> vus/lus
+              </span>
+              <span>
+                <strong className="text-[#ff8000]">{stats.inProgress}</strong> en cours
+              </span>
+              <span>
+                <strong className="text-[#40bcf4]">{stats.watchlist}</strong> watchlist
+              </span>
+            </div>
+
+            {authUser ? (
+              <div className="flex items-center gap-2">
+                <span className="hidden max-w-[140px] truncate text-xs text-slate-300 sm:inline">
+                  {authUser.email}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#1c2228] px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-rose-500/60 hover:text-white"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Déconnexion
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowAuthModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#00e054]/50 bg-[#00e054]/10 px-3 py-1.5 text-xs font-semibold text-[#00e054] transition hover:bg-[#00e054] hover:text-[#14181c]"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                {supabaseReady ? "Connexion" : "Activer Cloud"}
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Main content */}
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+        {syncNotice && (
+          <div className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300">
+            {syncNotice}
+          </div>
+        )}
+        {/* Search & Type Filter Bar */}
+        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          {activeTab === "explore" ? (
+            <div className="relative flex-1 max-w-xl">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Rechercher un animé ou un manga (ex. One Piece, Bleach, Berserk)..."
+                className="w-full rounded-xl border border-slate-700 bg-[#1c2228] py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 transition focus:border-[#00e054] focus:outline-none"
+              />
+            </div>
+          ) : (
+            <div>
+              <h1 className="text-xl font-bold text-white">
+                {activeTab === "list" ? "Ma Collection" : "Journal de visionnage & lecture"}
+              </h1>
+              <p className="text-xs text-slate-400">
+                {activeTab === "list"
+                  ? "Clique sur une œuvre pour ajuster ta note, ton statut ou ton compteur."
+                  : "Historique chronologique de tes ajouts et critiques."}
+              </p>
+            </div>
+          )}
+
+          {/* Media Type Filter */}
+          <div className="flex items-center gap-1 rounded-xl border border-slate-800 bg-[#1c2228] p-1 self-start">
+            {(
+              [
+                { value: "ALL", label: "Tous", icon: Sparkles },
+                { value: "ANIME", label: "Animés", icon: Film },
+                { value: "MANGA", label: "Mangas", icon: BookOpen },
+              ] as const
+            ).map((opt) => {
+              const Icon = opt.icon;
+              const active = mediaFilter === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setMediaFilter(opt.value)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                    active
+                      ? "bg-[#00e054] text-[#14181c] font-bold"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* EXPLORE TAB */}
+        {activeTab === "explore" && (
+          <section>
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-xs font-semibold uppercase tracking-widest text-slate-400">
+                {debouncedQuery
+                  ? `Résultats pour « ${debouncedQuery} »`
+                  : "Tendances du moment"}
+              </h2>
+              <span className="text-[11px] text-slate-500">
+                Source : AniList API (cache serveur)
+              </span>
+            </div>
+
+            {error && (
+              <div className="mb-6 rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-300">
+                {error}
+              </div>
+            )}
+
+            {loading ? (
+              <div className="flex items-center justify-center py-24 text-slate-400">
+                <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#00e054]" />
+                Chargement du catalogue...
+              </div>
+            ) : results.length === 0 ? (
+              <div className="rounded-2xl border border-slate-800 bg-[#1c2228] p-12 text-center">
+                <p className="text-sm font-medium text-slate-300">
+                  Aucun résultat trouvé pour « {debouncedQuery} ».
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Essaie le titre japonais/romaji ou anglais (ex. Shingeki no Kyojin, Berserk).
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                {results.map((item) => {
+                  const entry = entries[item.id];
+                  const progressText = entry ? formatProgress(entry) : null;
+
+                  return (
+                    <article
+                      key={item.id}
+                      onClick={() => setSelectedMedia(item)}
+                      className="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#1c2228] transition hover:-translate-y-0.5 hover:border-[#00e054]/70 hover:shadow-xl"
+                    >
+                      <div className="relative aspect-[2/3] w-full overflow-hidden bg-slate-900">
+                        {item.coverUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={item.coverUrl}
+                            alt={item.titleDisplay}
+                            loading="lazy"
+                            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                          />
+                        ) : (
+                          <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                            Sans affiche
+                          </div>
+                        )}
+
+                        {/* Top-left type badge */}
+                        <span className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-200 backdrop-blur-xs">
+                          {item.type === "ANIME" ? "Animé" : "Manga"}
+                        </span>
+
+                        {/* Quick Watchlist toggle button */}
+                        <button
+                          type="button"
+                          aria-label={
+                            entry?.status === "WATCHLIST"
+                              ? "Retirer de la watchlist"
+                              : "Ajouter à la watchlist"
+                          }
+                          onClick={(e) => handleQuickWatchlist(item, e)}
+                          className={`absolute right-2 top-2 rounded-full p-1.5 backdrop-blur-xs transition ${
+                            entry?.status === "WATCHLIST"
+                              ? "bg-[#40bcf4] text-[#14181c]"
+                              : "bg-black/65 text-slate-200 opacity-90 hover:bg-[#40bcf4] hover:text-[#14181c]"
+                          }`}
+                        >
+                          <Bookmark className="h-3.5 w-3.5 fill-current" />
+                        </button>
+
+                        {/* Existing entry overlay badge */}
+                        {entry && (
+                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2.5 pb-2 pt-6">
+                            <div className="flex items-center justify-between gap-1">
+                              <span
+                                className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUS_BADGE_CLASS[entry.status]}`}
+                              >
+                                {STATUS_LABELS[entry.status]}
+                              </span>
+                              <StarRatingDisplay value={entry.rating} />
+                            </div>
+                            {progressText && (
+                              <p className="mt-1 text-[10px] font-medium text-slate-300">
+                                {progressText}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-1 flex-col justify-between p-2.5">
+                        <h3 className="line-clamp-2 text-xs font-semibold text-slate-100 group-hover:text-white">
+                          {item.titleDisplay}
+                        </h3>
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          {item.seasonYear ?? "—"}
+                          {item.type === "ANIME" && item.episodes
+                            ? ` • ${item.episodes} ép.`
+                            : ""}
+                          {item.type === "MANGA" && item.volumes
+                            ? ` • ${item.volumes} tomes`
+                            : ""}
+                        </p>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* MY LIST TAB */}
+        {activeTab === "list" && (
+          <section>
+            {/* Status filter pills */}
+            <div className="mb-5 flex flex-wrap gap-2">
+              {(
+                [
+                  { value: "ALL", label: `Tous (${listCounts.total})` },
+                  { value: "WATCHLIST", label: `Watchlist (${listCounts.watchlist})` },
+                  { value: "IN_PROGRESS", label: `En cours (${listCounts.inProgress})` },
+                  { value: "COMPLETED", label: `Terminés (${listCounts.completed})` },
+                  { value: "DROPPED", label: `Abandonnés (${listCounts.dropped})` },
+                ] as const
+              ).map((pill) => (
+                <button
+                  key={pill.value}
+                  type="button"
+                  onClick={() => setStatusFilter(pill.value)}
+                  className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                    statusFilter === pill.value
+                      ? "border-[#00e054] bg-[#00e054]/15 text-[#00e054]"
+                      : "border-slate-700 bg-[#1c2228] text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+
+            {filteredEntries.length === 0 ? (
+              <div className="rounded-2xl border border-slate-800 bg-[#1c2228] p-12 text-center">
+                <p className="text-sm font-medium text-slate-300">
+                  Ta liste est encore vide pour ce filtre.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("explore")}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#00e054] px-4 py-2 text-xs font-bold text-[#14181c] hover:bg-[#19f06a]"
+                >
+                  <Compass className="h-3.5 w-3.5" />
+                  Explorer le catalogue
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {filteredEntries.map((entry) => {
+                  const progressText = formatProgress(entry);
+                  return (
+                    <div
+                      key={entry.anilistId}
+                      onClick={() => setSelectedMedia(entry.media)}
+                      className="flex cursor-pointer gap-3 rounded-xl border border-slate-800 bg-[#1c2228] p-3 transition hover:border-[#00e054]/60"
+                    >
+                      {entry.media.coverUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={entry.media.coverUrl}
+                          alt={entry.media.titleDisplay}
+                          className="h-24 w-16 shrink-0 rounded-md object-cover"
+                        />
+                      )}
+                      <div className="flex flex-1 flex-col justify-between overflow-hidden">
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUS_BADGE_CLASS[entry.status]}`}
+                            >
+                              {STATUS_LABELS[entry.status]}
+                            </span>
+                            <StarRatingDisplay value={entry.rating} />
+                          </div>
+                          <h3 className="mt-1.5 truncate text-sm font-bold text-white">
+                            {entry.media.titleDisplay}
+                          </h3>
+                          {entry.review && (
+                            <p className="mt-1 line-clamp-1 text-xs text-slate-400">
+                              « {entry.review} »
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="mt-2 flex items-center justify-between">
+                          <span className="text-xs text-slate-400">
+                            {progressText ??
+                              (entry.mediaType === "ANIME" ? "Animé" : "Manga")}
+                          </span>
+                          {entry.status !== "COMPLETED" && (
+                            <button
+                              type="button"
+                              onClick={(e) => handleQuickIncrement(entry, e)}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-[#14181c] px-2 py-1 text-[11px] font-semibold text-[#00e054] transition hover:border-[#00e054]"
+                            >
+                              <Plus className="h-3 w-3" />
+                              {entry.mediaType === "ANIME" ? "+1 ép." : "+1 tome"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* DIARY TAB */}
+        {activeTab === "diary" && (
+          <section>
+            {allEntries.length === 0 ? (
+              <div className="rounded-2xl border border-slate-800 bg-[#1c2228] p-12 text-center">
+                <p className="text-sm font-medium text-slate-300">
+                  Ton journal est vide. Logue ton premier animé ou manga !
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {allEntries
+                  .filter(
+                    (e) => mediaFilter === "ALL" || e.mediaType === mediaFilter
+                  )
+                  .map((entry) => {
+                    const date = new Date(entry.updatedAt).toLocaleDateString(
+                      "fr-FR",
+                      { day: "2-digit", month: "short", year: "numeric" }
+                    );
+                    const progressText = formatProgress(entry);
+                    return (
+                      <div
+                        key={entry.anilistId}
+                        onClick={() => setSelectedMedia(entry.media)}
+                        className="flex cursor-pointer items-center gap-4 rounded-xl border border-slate-800 bg-[#1c2228] p-3 transition hover:border-slate-600"
+                      >
+                        <div className="w-20 shrink-0 text-center text-xs font-medium text-slate-400">
+                          {date}
+                        </div>
+                        {entry.media.coverUrl && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={entry.media.coverUrl}
+                            alt={entry.media.titleDisplay}
+                            className="h-16 w-11 shrink-0 rounded object-cover"
+                          />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="truncate text-sm font-bold text-white">
+                              {entry.media.titleDisplay}
+                            </h3>
+                            <span
+                              className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUS_BADGE_CLASS[entry.status]}`}
+                            >
+                              {STATUS_LABELS[entry.status]}
+                            </span>
+                            {progressText && (
+                              <span className="text-xs text-slate-400">
+                                {progressText}
+                              </span>
+                            )}
+                          </div>
+                          {entry.review && (
+                            <p className="mt-1 line-clamp-2 text-xs text-slate-400">
+                              {entry.review}
+                            </p>
+                          )}
+                        </div>
+                        <div className="shrink-0">
+                          <StarRatingDisplay value={entry.rating} />
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+          </section>
+        )}
+      </main>
+
+      {/* Log / Detail Modal */}
+      {selectedMedia && (
+        <LogModal
+          key={selectedMedia.id}
+          media={selectedMedia}
+          existingEntry={entries[selectedMedia.id] ?? null}
+          onClose={() => setSelectedMedia(null)}
+          onSave={handleSaveEntry}
+          onDelete={handleDeleteEntry}
+          onSelectRelated={handleSelectRelated}
+        />
+      )}
+
+      {/* Auth / Supabase Modal */}
+      {showAuthModal && (
+        <AuthModal
+          onClose={() => setShowAuthModal(false)}
+          onAuthSuccess={() => void loadCloudEntries()}
+        />
+      )}
+    </div>
+  );
+}
