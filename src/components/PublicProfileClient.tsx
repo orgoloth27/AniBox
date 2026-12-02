@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion, MotionConfig } from "motion/react";
 import { toast } from "sonner";
 import {
   ArrowLeft,
+  ArrowUpRight,
+  Bookmark,
   BookOpen,
   Calendar,
+  Check,
   Film,
   Globe,
   Heart,
@@ -16,18 +19,31 @@ import {
   Lock,
   MessageSquareQuote,
   Pencil,
+  Plus,
   Sparkles,
   Star,
   Tv,
+  Users,
   X,
 } from "lucide-react";
-import type { PublicProfileData } from "@/lib/public-profile";
-import type { EntryStatus, MediaType } from "@/lib/types";
+import type {
+  PublicProfileData,
+  PublicProfileEntry,
+} from "@/lib/public-profile";
+import type {
+  EntryStatus,
+  MediaItem,
+  MediaType,
+  UserEntry,
+} from "@/lib/types";
 import { StarRatingDisplay } from "@/components/StarRating";
 import { ShareButton } from "@/components/ShareButton";
+import { LogModal } from "@/components/LogModal";
 
 type CollectionTab = "ALL" | "COMPLETED" | "IN_PROGRESS" | "WATCHLIST" | "REVIEWS";
 type TypeFilter = "ALL" | MediaType;
+
+const STORAGE_KEY = "anibox_entries_v1";
 
 const STATUS_LABELS: Record<EntryStatus, string> = {
   WATCHLIST: "Watchlist",
@@ -43,14 +59,63 @@ const STATUS_BADGE_CLASS: Record<EntryStatus, string> = {
   DROPPED: "bg-rose-500/20 text-rose-400 border-rose-500/40",
 };
 
+function toMediaItem(entry: PublicProfileEntry): MediaItem {
+  return {
+    id: entry.anilistId,
+    type: entry.mediaType,
+    titleRomaji: entry.titleRomaji,
+    titleEnglish: entry.titleEnglish,
+    titleDisplay: entry.titleDisplay,
+    coverUrl: entry.coverUrl,
+    bannerUrl: entry.bannerUrl,
+    accentColor: null,
+    description: null,
+    format: entry.format,
+    status: null,
+    seasonYear: entry.seasonYear,
+    episodes: entry.episodes,
+    chapters: entry.chapters,
+    volumes: entry.volumes,
+    averageScore: entry.averageScore,
+    genres: [],
+  };
+}
+
+function buildEntryPayload(entry: UserEntry) {
+  return {
+    anilistId: entry.anilistId,
+    mediaType: entry.mediaType,
+    status: entry.status,
+    progressEpisodes: entry.progressEpisodes,
+    progressChapters: entry.progressChapters,
+    progressVolumes: entry.progressVolumes,
+    rating: entry.rating,
+    review: entry.review,
+    media: {
+      titleRomaji: entry.media.titleRomaji,
+      titleEnglish: entry.media.titleEnglish,
+      coverUrl: entry.media.coverUrl,
+      bannerUrl: entry.media.bannerUrl,
+      format: entry.media.format,
+      seasonYear: entry.media.seasonYear,
+      episodes: entry.media.episodes,
+      chapters: entry.media.chapters,
+      volumes: entry.media.volumes,
+      averageScore: entry.media.averageScore,
+    },
+  };
+}
+
 interface PublicProfileClientProps {
   profile: PublicProfileData;
   joinedLabel: string;
+  viewerSignedIn: boolean;
 }
 
 export function PublicProfileClient({
   profile,
   joinedLabel,
+  viewerSignedIn,
 }: PublicProfileClientProps) {
   const router = useRouter();
   const [username, setUsername] = useState(profile.username);
@@ -66,6 +131,170 @@ export function PublicProfileClient({
   const [draftPublic, setDraftPublic] = useState(profile.isPublic);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  // Viewer's own list so they can add/edit any work seen on this profile
+  const [viewerEntries, setViewerEntries] = useState<Record<number, UserEntry>>({});
+  const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    async function loadViewerEntries() {
+      if (viewerSignedIn) {
+        try {
+          const res = await fetch("/api/entries");
+          if (!res.ok || !active) return;
+          const data = await res.json();
+          if (data.mode === "supabase" && Array.isArray(data.entries)) {
+            const map: Record<number, UserEntry> = {};
+            for (const entry of data.entries as UserEntry[]) {
+              map[entry.anilistId] = entry;
+            }
+            if (active) setViewerEntries(map);
+          }
+        } catch {
+          // Ignore network errors
+        }
+      } else {
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (raw && active) {
+            const parsed: unknown = JSON.parse(raw);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+              setViewerEntries(parsed as Record<number, UserEntry>);
+            }
+          }
+        } catch {
+          // Ignore corrupt localStorage
+        }
+      }
+    }
+    void loadViewerEntries();
+    return () => {
+      active = false;
+    };
+  }, [viewerSignedIn]);
+
+  const persistGuestEntries = (next: Record<number, UserEntry>) => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore quota errors
+    }
+  };
+
+  const syncEntryToCloud = useCallback(
+    async (entry: UserEntry) => {
+      if (!viewerSignedIn) return;
+      try {
+        const res = await fetch("/api/entries", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(buildEntryPayload(entry)),
+        });
+        if (!res.ok) {
+          toast.error("Synchronisation cloud impossible momentanément.");
+          return;
+        }
+        if (profile.isOwner) {
+          router.refresh();
+        }
+      } catch {
+        toast.error("Erreur réseau lors de l'enregistrement.");
+      }
+    },
+    [viewerSignedIn, profile.isOwner, router]
+  );
+
+  const deleteEntryFromCloud = useCallback(
+    async (anilistId: number) => {
+      if (!viewerSignedIn) return;
+      try {
+        const res = await fetch(`/api/entries?anilistId=${anilistId}`, {
+          method: "DELETE",
+        });
+        if (!res.ok) {
+          toast.error("Suppression impossible momentanément.");
+          return;
+        }
+        if (profile.isOwner) {
+          router.refresh();
+        }
+      } catch {
+        toast.error("Suppression impossible momentanément.");
+      }
+    },
+    [viewerSignedIn, profile.isOwner, router]
+  );
+
+  const handleOpenLogModal = (entry: PublicProfileEntry) => {
+    setSelectedMedia(toMediaItem(entry));
+  };
+
+  const handleSelectRelated = async (id: number) => {
+    try {
+      const res = await fetch(`/api/media/${id}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.item) setSelectedMedia(data.item as MediaItem);
+    } catch {
+      // Ignore network errors
+    }
+  };
+
+  const handleSaveEntry = (entry: UserEntry) => {
+    setViewerEntries((prev) => {
+      const next = { ...prev, [entry.anilistId]: entry };
+      if (!viewerSignedIn) persistGuestEntries(next);
+      return next;
+    });
+    void syncEntryToCloud(entry);
+    setSelectedMedia(null);
+    toast.success(
+      `${entry.media.titleDisplay} enregistré (${STATUS_LABELS[entry.status]}) !`
+    );
+  };
+
+  const handleDeleteEntry = (anilistId: number) => {
+    setViewerEntries((prev) => {
+      const next = { ...prev };
+      delete next[anilistId];
+      if (!viewerSignedIn) persistGuestEntries(next);
+      return next;
+    });
+    void deleteEntryFromCloud(anilistId);
+    setSelectedMedia(null);
+    toast.success("Retiré de ta liste.");
+  };
+
+  const handleQuickWatchlist = (entry: PublicProfileEntry) => {
+    const existing = viewerEntries[entry.anilistId];
+    if (existing?.status === "WATCHLIST") {
+      handleDeleteEntry(entry.anilistId);
+      return;
+    }
+    const now = new Date().toISOString();
+    const item = toMediaItem(entry);
+    const nextEntry: UserEntry = {
+      anilistId: item.id,
+      mediaType: item.type,
+      status: "WATCHLIST",
+      progressEpisodes: existing?.progressEpisodes ?? 0,
+      progressChapters: existing?.progressChapters ?? 0,
+      progressVolumes: existing?.progressVolumes ?? 0,
+      rating: existing?.rating ?? null,
+      review: existing?.review ?? "",
+      loggedAt: existing?.loggedAt ?? now,
+      updatedAt: now,
+      media: item,
+    };
+    setViewerEntries((prev) => {
+      const next = { ...prev, [item.id]: nextEntry };
+      if (!viewerSignedIn) persistGuestEntries(next);
+      return next;
+    });
+    void syncEntryToCloud(nextEntry);
+    toast.success(`${item.titleDisplay} ajouté à ta watchlist !`);
+  };
 
   const maxBucketCount = useMemo(
     () =>
@@ -186,13 +415,22 @@ export function PublicProfileClient({
         {/* Top bar */}
         <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#14181c]/95 backdrop-blur-md">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 transition hover:text-white"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Retour sur AniBox
-            </Link>
+            <div className="flex items-center gap-4">
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 transition hover:text-white"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                AniBox
+              </Link>
+              <Link
+                href="/membres"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 transition hover:text-[#00e054]"
+              >
+                <Users className="h-3.5 w-3.5" />
+                Membres
+              </Link>
+            </div>
 
             <div className="flex items-center gap-2">
               {profile.isOwner && (
@@ -373,35 +611,92 @@ export function PublicProfileClient({
               </div>
 
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                {profile.favorites.map((fav) => (
-                  <Link
-                    key={fav.anilistId}
-                    href={`/media/${fav.anilistId}`}
-                    className="group relative flex flex-col overflow-hidden rounded-xl border border-[#00e054]/30 bg-[#1c2228] transition hover:-translate-y-0.5 hover:border-[#00e054]"
-                  >
-                    <div className="relative aspect-[2/3] w-full overflow-hidden bg-slate-900">
-                      {fav.coverUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={fav.coverUrl}
-                          alt={fav.titleDisplay}
-                          loading="lazy"
-                          className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                        />
-                      ) : (
-                        <div className="flex h-full items-center justify-center text-xs text-slate-400">
-                          Sans affiche
+                {profile.favorites.map((fav) => {
+                  const myEntry = viewerEntries[fav.anilistId];
+                  return (
+                    <article
+                      key={fav.anilistId}
+                      className="group relative flex flex-col overflow-hidden rounded-xl border border-[#00e054]/30 bg-[#1c2228] transition hover:-translate-y-0.5 hover:border-[#00e054]"
+                    >
+                      <div className="relative aspect-[2/3] w-full overflow-hidden bg-slate-900">
+                        <Link
+                          href={`/media/${fav.anilistId}`}
+                          className="block h-full w-full"
+                        >
+                          {fav.coverUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={fav.coverUrl}
+                              alt={fav.titleDisplay}
+                              loading="lazy"
+                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                            />
+                          ) : (
+                            <div className="flex h-full items-center justify-center text-xs text-slate-400">
+                              Sans affiche
+                            </div>
+                          )}
+                        </Link>
+
+                        {/* Quick Watchlist button for the visitor */}
+                        <button
+                          type="button"
+                          aria-label={
+                            myEntry?.status === "WATCHLIST"
+                              ? "Retirer de ma watchlist"
+                              : "Ajouter à ma watchlist"
+                          }
+                          onClick={() => handleQuickWatchlist(fav)}
+                          className={`absolute right-2 top-2 rounded-full p-1.5 backdrop-blur-xs transition ${
+                            myEntry?.status === "WATCHLIST"
+                              ? "bg-[#40bcf4] text-[#14181c]"
+                              : "bg-black/65 text-slate-200 hover:bg-[#40bcf4] hover:text-[#14181c]"
+                          }`}
+                        >
+                          <Bookmark className="h-3.5 w-3.5 fill-current" />
+                        </button>
+
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/85 to-transparent px-3 pb-2.5 pt-10">
+                          <StarRatingDisplay value={fav.rating} />
+                          <h3 className="mt-1 line-clamp-2 text-xs font-bold text-white">
+                            {fav.titleDisplay}
+                          </h3>
                         </div>
-                      )}
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/85 to-transparent px-3 pb-2.5 pt-10">
-                        <StarRatingDisplay value={fav.rating} />
-                        <h3 className="mt-1 line-clamp-2 text-xs font-bold text-white">
-                          {fav.titleDisplay}
-                        </h3>
                       </div>
-                    </div>
-                  </Link>
-                ))}
+
+                      <div className="flex items-center justify-between gap-2 border-t border-slate-800/80 px-2.5 py-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenLogModal(fav)}
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                            myEntry
+                              ? `border ${STATUS_BADGE_CLASS[myEntry.status]}`
+                              : "bg-[#14181c] text-slate-200 hover:bg-[#00e054] hover:text-[#14181c]"
+                          }`}
+                        >
+                          {myEntry ? (
+                            <>
+                              <Check className="h-3 w-3" />
+                              {STATUS_LABELS[myEntry.status]}
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="h-3 w-3" />
+                              Ma liste
+                            </>
+                          )}
+                        </button>
+                        <Link
+                          href={`/media/${fav.anilistId}`}
+                          className="inline-flex items-center gap-0.5 text-[11px] font-medium text-slate-400 transition hover:text-[#00e054]"
+                        >
+                          Fiche
+                          <ArrowUpRight className="h-3 w-3" />
+                        </Link>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -502,85 +797,195 @@ export function PublicProfileClient({
               </div>
             ) : activeTab === "REVIEWS" ? (
               <div className="space-y-3">
-                {filteredEntries.map((entry) => (
-                  <Link
-                    key={entry.anilistId}
-                    href={`/media/${entry.anilistId}`}
-                    className="flex gap-4 rounded-xl border border-slate-800 bg-[#1c2228] p-4 transition hover:border-[#00e054]/60"
-                  >
-                    {entry.coverUrl && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={entry.coverUrl}
-                        alt={entry.titleDisplay}
-                        loading="lazy"
-                        className="h-24 w-16 shrink-0 rounded-lg object-cover"
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-sm font-bold text-white">
-                          {entry.titleDisplay}
-                        </h3>
-                        <StarRatingDisplay value={entry.rating} />
+                {filteredEntries.map((entry) => {
+                  const myEntry = viewerEntries[entry.anilistId];
+                  return (
+                    <article
+                      key={entry.anilistId}
+                      className="flex gap-4 rounded-xl border border-slate-800 bg-[#1c2228] p-4 transition hover:border-[#00e054]/60"
+                    >
+                      {entry.coverUrl && (
+                        <Link
+                          href={`/media/${entry.anilistId}`}
+                          className="shrink-0"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={entry.coverUrl}
+                            alt={entry.titleDisplay}
+                            loading="lazy"
+                            className="h-24 w-16 rounded-lg object-cover"
+                          />
+                        </Link>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <Link
+                            href={`/media/${entry.anilistId}`}
+                            className="text-sm font-bold text-white hover:text-[#00e054]"
+                          >
+                            {entry.titleDisplay}
+                          </Link>
+                          <div className="flex items-center gap-2">
+                            <StarRatingDisplay value={entry.rating} />
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenLogModal(entry)}
+                              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                                myEntry
+                                  ? `border ${STATUS_BADGE_CLASS[myEntry.status]}`
+                                  : "border border-slate-700 bg-[#14181c] text-slate-200 hover:border-[#00e054] hover:text-white"
+                              }`}
+                            >
+                              {myEntry ? (
+                                <>
+                                  <Check className="h-3 w-3" />
+                                  {STATUS_LABELS[myEntry.status]}
+                                </>
+                              ) : (
+                                <>
+                                  <Plus className="h-3 w-3" />
+                                  Ma liste
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                        <p className="mt-2 flex items-start gap-2 text-xs leading-relaxed text-slate-200">
+                          <MessageSquareQuote className="mt-0.5 h-4 w-4 shrink-0 text-[#00e054]" />
+                          <span>{entry.review?.trim()}</span>
+                        </p>
                       </div>
-                      <p className="mt-2 flex items-start gap-2 text-xs leading-relaxed text-slate-200">
-                        <MessageSquareQuote className="mt-0.5 h-4 w-4 shrink-0 text-[#00e054]" />
-                        <span>{entry.review}</span>
-                      </p>
-                    </div>
-                  </Link>
-                ))}
+                    </article>
+                  );
+                })}
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-                {filteredEntries.map((entry) => (
-                  <Link
-                    key={entry.anilistId}
-                    href={`/media/${entry.anilistId}`}
-                    className="group flex flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#1c2228] transition hover:-translate-y-0.5 hover:border-[#00e054]/60"
-                  >
-                    <div className="relative aspect-[2/3] w-full overflow-hidden bg-slate-900">
-                      {entry.coverUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={entry.coverUrl}
-                          alt={entry.titleDisplay}
-                          loading="lazy"
-                          className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                        />
-                      ) : (
-                        <div className="flex h-full items-center justify-center text-xs text-slate-400">
-                          Sans affiche
-                        </div>
-                      )}
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/80 to-transparent px-2.5 pb-2 pt-8">
-                        <div className="flex items-center justify-between gap-1">
-                          <span
-                            className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${STATUS_BADGE_CLASS[entry.status]}`}
-                          >
-                            {STATUS_LABELS[entry.status]}
-                          </span>
-                          <StarRatingDisplay value={entry.rating} />
+                {filteredEntries.map((entry) => {
+                  const myEntry = viewerEntries[entry.anilistId];
+                  return (
+                    <article
+                      key={entry.anilistId}
+                      className="group flex flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#1c2228] transition hover:-translate-y-0.5 hover:border-[#00e054]/60"
+                    >
+                      <div className="relative aspect-[2/3] w-full overflow-hidden bg-slate-900">
+                        <Link
+                          href={`/media/${entry.anilistId}`}
+                          className="block h-full w-full"
+                        >
+                          {entry.coverUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={entry.coverUrl}
+                              alt={entry.titleDisplay}
+                              loading="lazy"
+                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                            />
+                          ) : (
+                            <div className="flex h-full items-center justify-center text-xs text-slate-400">
+                              Sans affiche
+                            </div>
+                          )}
+                        </Link>
+
+                        {/* Quick Watchlist button for the visitor */}
+                        <button
+                          type="button"
+                          aria-label={
+                            myEntry?.status === "WATCHLIST"
+                              ? "Retirer de ma watchlist"
+                              : "Ajouter à ma watchlist"
+                          }
+                          onClick={() => handleQuickWatchlist(entry)}
+                          className={`absolute right-2 top-2 rounded-full p-1.5 backdrop-blur-xs transition ${
+                            myEntry?.status === "WATCHLIST"
+                              ? "bg-[#40bcf4] text-[#14181c]"
+                              : "bg-black/65 text-slate-200 hover:bg-[#40bcf4] hover:text-[#14181c]"
+                          }`}
+                        >
+                          <Bookmark className="h-3.5 w-3.5 fill-current" />
+                        </button>
+
+                        {/* Profile owner's status & rating */}
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/80 to-transparent px-2.5 pb-2 pt-8">
+                          <div className="flex items-center justify-between gap-1">
+                            <span
+                              className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${STATUS_BADGE_CLASS[entry.status]}`}
+                            >
+                              {STATUS_LABELS[entry.status]}
+                            </span>
+                            <StarRatingDisplay value={entry.rating} />
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <div className="flex flex-1 flex-col justify-between p-2.5">
-                      <h3 className="line-clamp-2 text-xs font-semibold text-slate-100 group-hover:text-white">
-                        {entry.titleDisplay}
-                      </h3>
-                      {entry.review?.trim() && (
-                        <p className="mt-1.5 line-clamp-2 text-xs italic text-slate-400">
-                          « {entry.review.trim()} »
-                        </p>
-                      )}
-                    </div>
-                  </Link>
-                ))}
+
+                      <div className="flex flex-1 flex-col justify-between p-2.5">
+                        <div>
+                          <Link
+                            href={`/media/${entry.anilistId}`}
+                            className="line-clamp-2 text-xs font-semibold text-slate-100 transition hover:text-[#00e054]"
+                          >
+                            {entry.titleDisplay}
+                          </Link>
+                          {entry.review?.trim() && (
+                            <p className="mt-1.5 line-clamp-2 text-xs italic text-slate-400">
+                              « {entry.review.trim()} »
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="mt-2.5 flex items-center justify-between gap-1 border-t border-slate-800/80 pt-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenLogModal(entry)}
+                            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                              myEntry
+                                ? `border ${STATUS_BADGE_CLASS[myEntry.status]}`
+                                : "bg-[#14181c] text-slate-200 hover:bg-[#00e054] hover:text-[#14181c]"
+                            }`}
+                          >
+                            {myEntry ? (
+                              <>
+                                <Check className="h-3 w-3" />
+                                {STATUS_LABELS[myEntry.status]}
+                              </>
+                            ) : (
+                              <>
+                                <Plus className="h-3 w-3" />
+                                Ma liste
+                              </>
+                            )}
+                          </button>
+                          <Link
+                            href={`/media/${entry.anilistId}`}
+                            className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-slate-400 transition hover:text-[#00e054]"
+                          >
+                            Fiche
+                            <ArrowUpRight className="h-3 w-3" />
+                          </Link>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             )}
           </section>
         </main>
+
+        {/* Log / Add to My List Modal */}
+        {selectedMedia && (
+          <LogModal
+            key={selectedMedia.id}
+            media={selectedMedia}
+            existingEntry={viewerEntries[selectedMedia.id] ?? null}
+            onClose={() => setSelectedMedia(null)}
+            onSave={handleSaveEntry}
+            onDelete={handleDeleteEntry}
+            onSelectRelated={handleSelectRelated}
+          />
+        )}
 
         {/* Edit Profile Modal (Owner Only) */}
         {showEditModal && (

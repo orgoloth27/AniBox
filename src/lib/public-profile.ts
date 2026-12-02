@@ -13,11 +13,26 @@ export interface PublicProfileEntry {
   review: string | null;
   updatedAt: string;
   titleDisplay: string;
+  titleRomaji: string;
+  titleEnglish: string | null;
   coverUrl: string | null;
   bannerUrl: string | null;
+  format: string | null;
   seasonYear: number | null;
   episodes: number | null;
+  chapters: number | null;
   volumes: number | null;
+  averageScore: number | null;
+}
+
+export interface PublicProfileSummary {
+  username: string;
+  bio: string | null;
+  joinedAt: string;
+  totalEntries: number;
+  completedCount: number;
+  reviewsCount: number;
+  previewCovers: string[];
 }
 
 export interface RatingBucket {
@@ -86,7 +101,7 @@ export async function getPublicProfileByUsername(
   const { data: rawEntries, error: entriesError } = await admin
     .from("user_entries")
     .select(
-      "anilist_id, media_type, status, progress_episodes, progress_chapters, progress_volumes, rating, review, updated_at, media_cache(title_romaji, title_english, cover_url, banner_url, season_year, episodes, volumes)"
+      "anilist_id, media_type, status, progress_episodes, progress_chapters, progress_volumes, rating, review, updated_at, media_cache(title_romaji, title_english, cover_url, banner_url, format, season_year, episodes, chapters, volumes, average_score)"
     )
     .eq("user_id", profile.id)
     .order("updated_at", { ascending: false })
@@ -98,6 +113,8 @@ export async function getPublicProfileByUsername(
     const media = Array.isArray(row.media_cache)
       ? row.media_cache[0]
       : row.media_cache;
+    const titleRomaji = media?.title_romaji || `#${row.anilist_id}`;
+    const titleEnglish = media?.title_english ?? null;
     return {
       anilistId: row.anilist_id,
       mediaType: row.media_type as MediaType,
@@ -108,13 +125,17 @@ export async function getPublicProfileByUsername(
       rating: row.rating !== null ? Number(row.rating) : null,
       review: row.review ?? null,
       updatedAt: row.updated_at,
-      titleDisplay:
-        media?.title_english || media?.title_romaji || `#${row.anilist_id}`,
+      titleDisplay: titleEnglish || titleRomaji,
+      titleRomaji,
+      titleEnglish,
       coverUrl: media?.cover_url ?? null,
       bannerUrl: media?.banner_url ?? null,
+      format: media?.format ?? null,
       seasonYear: media?.season_year ?? null,
       episodes: media?.episodes ?? null,
+      chapters: media?.chapters ?? null,
       volumes: media?.volumes ?? null,
+      averageScore: media?.average_score ?? null,
     };
   });
 
@@ -183,4 +204,97 @@ export async function getPublicProfileByUsername(
     favorites,
     entries,
   };
+}
+
+/**
+ * Lists public user profiles for community discovery (strictly is_public = true,
+ * never exposes email, role, or user_id).
+ */
+export async function listPublicProfiles(
+  rawQuery?: string
+): Promise<PublicProfileSummary[]> {
+  const admin = createSupabaseAdminClient();
+  if (!admin) return [];
+
+  const cleanQuery = (rawQuery ?? "").trim();
+  if (cleanQuery.length > 60 || cleanQuery.includes("*")) {
+    return [];
+  }
+
+  let profileQuery = admin
+    .from("profiles")
+    .select("id, username, bio, created_at")
+    .eq("is_public", true)
+    .not("username", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(24);
+
+  if (cleanQuery) {
+    const escaped = cleanQuery.replace(/[\\%_]/g, "\\$&");
+    profileQuery = profileQuery.ilike("username", `%${escaped}%`);
+  }
+
+  const { data: profiles, error: profilesError } = await profileQuery;
+  if (profilesError || !profiles || profiles.length === 0) {
+    return [];
+  }
+
+  const userIds = profiles.map((p) => p.id);
+  const { data: allEntries } = await admin
+    .from("user_entries")
+    .select(
+      "user_id, status, review, rating, updated_at, media_cache(cover_url)"
+    )
+    .in("user_id", userIds)
+    .order("updated_at", { ascending: false })
+    .limit(1000);
+
+  const statsByUser = new Map<
+    string,
+    {
+      total: number;
+      completed: number;
+      reviews: number;
+      covers: string[];
+    }
+  >();
+
+  for (const row of allEntries ?? []) {
+    const current = statsByUser.get(row.user_id) ?? {
+      total: 0,
+      completed: 0,
+      reviews: 0,
+      covers: [],
+    };
+    current.total += 1;
+    if (row.status === "COMPLETED") current.completed += 1;
+    if (row.review && row.review.trim().length > 0) current.reviews += 1;
+    const media = Array.isArray(row.media_cache)
+      ? row.media_cache[0]
+      : row.media_cache;
+    if (
+      media?.cover_url &&
+      current.covers.length < 4 &&
+      !current.covers.includes(media.cover_url)
+    ) {
+      current.covers.push(media.cover_url);
+    }
+    statsByUser.set(row.user_id, current);
+  }
+
+  return profiles
+    .filter((p): p is typeof p & { username: string } => Boolean(p.username))
+    .map((p) => {
+      const s = statsByUser.get(p.id);
+      return {
+        username: p.username,
+        bio: p.bio ?? null,
+        joinedAt: p.created_at,
+        totalEntries: s?.total ?? 0,
+        completedCount: s?.completed ?? 0,
+        reviewsCount: s?.reviews ?? 0,
+        previewCovers: s?.covers ?? [],
+      };
+    })
+    .sort((a, b) => b.totalEntries - a.totalEntries);
 }

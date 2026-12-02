@@ -65,7 +65,13 @@ async function PublicProfileContent({
     year: "numeric",
   }).format(new Date(profile.joinedAt));
 
-  return <PublicProfileClient profile={profile} joinedLabel={joinedLabel} />;
+  return (
+    <PublicProfileClient
+      profile={profile}
+      joinedLabel={joinedLabel}
+      viewerSignedIn={Boolean(viewerUserId)}
+    />
+  );
 }
 
 export default function PublicProfilePage({ params }: ProfilePageProps) {

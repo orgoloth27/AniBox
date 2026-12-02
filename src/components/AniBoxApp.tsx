@@ -20,6 +20,7 @@ import {
   Shield,
   Sparkles,
   User,
+  Users,
   X,
 } from "lucide-react";
 import type {
@@ -969,6 +970,13 @@ export function AniBoxApp() {
                 </button>
               );
             })}
+            <Link
+              href="/membres"
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-400 transition-colors hover:text-white"
+            >
+              <Users className="h-3.5 w-3.5" />
+              Membres
+            </Link>
           </nav>
 
           {/* Quick stats + Auth button */}
