@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { motion, MotionConfig } from "motion/react";
 import {
   ArrowUpRight,
   Bookmark,
@@ -894,6 +895,7 @@ export function AniBoxApp() {
   }, [allEntries]);
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="flex min-h-screen flex-col">
       {/* Sticky Letterboxd-style Header */}
       <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#14181c]/95 backdrop-blur-md">
@@ -913,67 +915,59 @@ export function AniBoxApp() {
                 <span className="h-3 w-3 rounded-full bg-[#00e054]" />
                 <span className="h-3 w-3 rounded-full bg-[#40bcf4]" />
               </span>
-              <span className="text-lg font-extrabold tracking-tight text-white">
+              <span className="font-[family-name:var(--font-display)] text-lg font-extrabold tracking-tight text-white">
                 AniBox
               </span>
             </button>
           </div>
 
-          {/* Navigation tabs */}
+          {/* Navigation tabs — Fluid Functionalism spring indicator */}
           <nav className="flex items-center gap-1 rounded-xl border border-slate-800 bg-[#1c2228] p-1">
-            <button
-              type="button"
-              onClick={() => setActiveTab("explore")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                activeTab === "explore"
-                  ? "bg-[#2c3440] text-white"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <Compass className="h-3.5 w-3.5" />
-              Explorer
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("foryou")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                activeTab === "foryou"
-                  ? "bg-[#2c3440] text-white"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <Sparkles className="h-3.5 w-3.5 text-[#00e054]" />
-              Pour toi
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("list")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                activeTab === "list"
-                  ? "bg-[#2c3440] text-white"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <ListChecks className="h-3.5 w-3.5" />
-              Ma Liste
-              {stats.total > 0 && (
-                <span className="rounded-full bg-[#00e054]/20 px-1.5 text-[10px] text-[#00e054]">
-                  {stats.total}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("diary")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                activeTab === "diary"
-                  ? "bg-[#2c3440] text-white"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <Calendar className="h-3.5 w-3.5" />
-              Journal
-            </button>
+            {(
+              [
+                { id: "explore", label: "Explorer", icon: Compass },
+                { id: "foryou", label: "Pour toi", icon: Sparkles },
+                { id: "list", label: "Ma Liste", icon: ListChecks },
+                { id: "diary", label: "Journal", icon: Calendar },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    isActive ? "text-white" : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="anibox-nav-pill"
+                      transition={{
+                        type: "spring",
+                        stiffness: 420,
+                        damping: 34,
+                        mass: 0.8,
+                      }}
+                      className="absolute inset-0 rounded-lg bg-[#2c3440]"
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <Icon
+                      className={`h-3.5 w-3.5 ${tab.id === "foryou" ? "text-[#00e054]" : ""}`}
+                    />
+                    {tab.label}
+                    {tab.id === "list" && stats.total > 0 && (
+                      <span className="rounded-full bg-[#00e054]/20 px-1.5 font-mono text-[11px] text-[#00e054]">
+                        {stats.total}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
           </nav>
 
           {/* Quick stats + Auth button */}
@@ -1068,25 +1062,25 @@ export function AniBoxApp() {
         <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           {activeTab === "explore" ? (
             <div className="relative flex-1 max-w-xl">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Rechercher un animé ou un manga (ex. One Piece, Bleach, Berserk)..."
-                className="w-full rounded-xl border border-slate-700 bg-[#1c2228] py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 transition focus:border-[#00e054] focus:outline-none"
+                className="w-full rounded-xl border border-slate-700 bg-[#1c2228] py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-400 transition focus:border-[#00e054] focus:outline-none"
               />
             </div>
           ) : (
             <div>
-              <h1 className="text-xl font-bold text-white">
+              <h1 className="text-2xl font-bold tracking-tight text-white">
                 {activeTab === "foryou"
                   ? "Recommandations pour toi"
                   : activeTab === "list"
                     ? "Ma Collection"
                     : "Journal de visionnage & lecture"}
               </h1>
-              <p className="text-xs text-slate-400">
+              <p className="mt-0.5 text-xs text-slate-300">
                 {activeTab === "foryou"
                   ? "Sélection 100 % personnelle calculée uniquement à partir de tes favoris et de ce que tu as vu ou lu."
                   : activeTab === "list"
@@ -1096,7 +1090,7 @@ export function AniBoxApp() {
             </div>
           )}
 
-          {/* Media Type Filter */}
+          {/* Media Type Filter — Fluid Functionalism spring pill */}
           <div className="flex items-center gap-1 rounded-xl border border-slate-800 bg-[#1c2228] p-1 self-start">
             {(
               [
@@ -1115,14 +1109,28 @@ export function AniBoxApp() {
                     setMediaFilter(opt.value);
                     setExploreFormat("ALL");
                   }}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition-colors ${
                     active
-                      ? "bg-[#00e054] text-[#14181c] font-bold"
-                      : "text-slate-400 hover:text-white"
+                      ? "font-bold text-[#14181c]"
+                      : "font-medium text-slate-400 hover:text-white"
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  {opt.label}
+                  {active && (
+                    <motion.span
+                      layoutId="anibox-media-filter-pill"
+                      transition={{
+                        type: "spring",
+                        stiffness: 440,
+                        damping: 34,
+                        mass: 0.8,
+                      }}
+                      className="absolute inset-0 rounded-lg bg-[#00e054]"
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <Icon className="h-3.5 w-3.5" />
+                    {opt.label}
+                  </span>
                 </button>
               );
             })}
@@ -1229,7 +1237,7 @@ export function AniBoxApp() {
             </div>
 
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-xs font-semibold uppercase tracking-widest text-slate-400">
+              <h2 className="text-base font-bold tracking-tight text-slate-100">
                 {debouncedQuery
                   ? `Résultats pour « ${debouncedQuery} »`
                   : exploreStatus !== "ALL" ||
@@ -1258,7 +1266,7 @@ export function AniBoxApp() {
                 <p className="text-sm font-medium text-slate-300">
                   Aucun résultat trouvé pour « {debouncedQuery} ».
                 </p>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-slate-400">
                   Essaie le titre japonais/romaji ou anglais (ex. Shingeki no Kyojin, Berserk).
                 </p>
               </div>
@@ -1284,13 +1292,13 @@ export function AniBoxApp() {
                             className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                           />
                         ) : (
-                          <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                          <div className="flex h-full items-center justify-center text-xs text-slate-400">
                             Sans affiche
                           </div>
                         )}
 
                         {/* Top-left type badge */}
-                        <span className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-200 backdrop-blur-xs">
+                        <span className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-slate-200 backdrop-blur-xs">
                           {item.type === "ANIME" ? "Animé" : "Manga"}
                         </span>
 
@@ -1317,14 +1325,14 @@ export function AniBoxApp() {
                           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2.5 pb-2 pt-6">
                             <div className="flex items-center justify-between gap-1">
                               <span
-                                className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUS_BADGE_CLASS[entry.status]}`}
+                                className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${STATUS_BADGE_CLASS[entry.status]}`}
                               >
                                 {STATUS_LABELS[entry.status]}
                               </span>
                               <StarRatingDisplay value={entry.rating} />
                             </div>
                             {progressText && (
-                              <p className="mt-1 text-[10px] font-medium text-slate-300">
+                              <p className="mt-1 text-[11px] font-medium text-slate-300">
                                 {progressText}
                               </p>
                             )}
@@ -1336,7 +1344,7 @@ export function AniBoxApp() {
                         <h3 className="line-clamp-2 text-xs font-semibold text-slate-100 group-hover:text-white">
                           {item.titleDisplay}
                         </h3>
-                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-400">
                           <p className="truncate">
                             {item.seasonYear ?? "—"}
                             {item.type === "ANIME" && item.episodes
@@ -1349,7 +1357,7 @@ export function AniBoxApp() {
                           <Link
                             href={`/media/${item.id}`}
                             onClick={(e) => e.stopPropagation()}
-                            className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-medium text-slate-400 transition hover:text-[#00e054]"
+                            className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-slate-400 transition hover:text-[#00e054]"
                             title={`Voir la fiche de ${item.titleDisplay}`}
                           >
                             Fiche
@@ -1383,7 +1391,7 @@ export function AniBoxApp() {
                     Charger plus de résultats
                   </button>
                 ) : (
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-400">
                     Fin des résultats ({results.length} œuvres affichées)
                   </p>
                 )}
@@ -1475,7 +1483,7 @@ export function AniBoxApp() {
                     <p className="text-sm font-medium text-slate-300">
                       Aucune nouvelle recommandation trouvée pour ce filtre.
                     </p>
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-1 text-xs text-slate-400">
                       Clique sur « Actualiser » pour charger d&apos;autres suggestions, ou passe le filtre sur « Tous ».
                     </p>
                   </div>
@@ -1502,19 +1510,19 @@ export function AniBoxApp() {
                                 className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                               />
                             ) : (
-                              <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                              <div className="flex h-full items-center justify-center text-xs text-slate-400">
                                 Sans affiche
                               </div>
                             )}
 
                             {/* Top-left type badge */}
-                            <span className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-200 backdrop-blur-xs">
+                            <span className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-slate-200 backdrop-blur-xs">
                               {item.type === "ANIME" ? "Animé" : "Manga"}
                             </span>
 
                             {/* Multi-seed match badge */}
                             {rec.reasons.length >= 2 && (
-                              <span className="absolute left-2 top-8 rounded bg-[#00e054]/90 px-1.5 py-0.5 text-[10px] font-bold text-[#14181c] shadow">
+                              <span className="absolute left-2 top-8 rounded bg-[#00e054]/90 px-1.5 py-0.5 text-[11px] font-bold text-[#14181c] shadow">
                                 {rec.reasons.length}× match
                               </span>
                             )}
@@ -1542,14 +1550,14 @@ export function AniBoxApp() {
                               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2.5 pb-2 pt-6">
                                 <div className="flex items-center justify-between gap-1">
                                   <span
-                                    className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUS_BADGE_CLASS[entry.status]}`}
+                                    className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${STATUS_BADGE_CLASS[entry.status]}`}
                                   >
                                     {STATUS_LABELS[entry.status]}
                                   </span>
                                   <StarRatingDisplay value={entry.rating} />
                                 </div>
                                 {progressText && (
-                                  <p className="mt-1 text-[10px] font-medium text-slate-300">
+                                  <p className="mt-1 text-[11px] font-medium text-slate-300">
                                     {progressText}
                                   </p>
                                 )}
@@ -1563,13 +1571,13 @@ export function AniBoxApp() {
                                 {item.titleDisplay}
                               </h3>
                               <p
-                                className="mt-1 line-clamp-2 text-[10px] leading-snug text-[#00e054]/90"
+                                className="mt-1 line-clamp-2 text-[11px] leading-snug text-[#00e054]/90"
                                 title={formatRecommendationReason(rec.reasons)}
                               >
                                 {formatRecommendationReason(rec.reasons)}
                               </p>
                             </div>
-                            <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                            <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-400">
                               <p className="truncate">
                                 {item.seasonYear ?? "—"}
                                 {item.type === "ANIME" && item.episodes
@@ -1582,7 +1590,7 @@ export function AniBoxApp() {
                               <Link
                                 href={`/media/${item.id}`}
                                 onClick={(e) => e.stopPropagation()}
-                                className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-medium text-slate-400 transition hover:text-[#00e054]"
+                                className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-slate-400 transition hover:text-[#00e054]"
                                 title={`Voir la fiche de ${item.titleDisplay}`}
                               >
                                 Fiche
@@ -1665,7 +1673,7 @@ export function AniBoxApp() {
                         <div>
                           <div className="flex items-center justify-between gap-2">
                             <span
-                              className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUS_BADGE_CLASS[entry.status]}`}
+                              className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${STATUS_BADGE_CLASS[entry.status]}`}
                             >
                               {STATUS_LABELS[entry.status]}
                             </span>
@@ -1750,7 +1758,7 @@ export function AniBoxApp() {
                               {entry.media.titleDisplay}
                             </h3>
                             <span
-                              className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUS_BADGE_CLASS[entry.status]}`}
+                              className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${STATUS_BADGE_CLASS[entry.status]}`}
                             >
                               {STATUS_LABELS[entry.status]}
                             </span>
@@ -1799,5 +1807,6 @@ export function AniBoxApp() {
         />
       )}
     </div>
+    </MotionConfig>
   );
 }
