@@ -181,6 +181,7 @@ export function AniBoxApp() {
   const [recsError, setRecsError] = useState<string | null>(null);
   const [recsRefreshNonce, setRecsRefreshNonce] = useState(0);
   const recsSignatureRef = useRef<string>("");
+  const recsLastFetchedCountRef = useRef<number>(0);
   const entriesRef = useRef<Record<number, UserEntry>>({});
 
   useEffect(() => {
@@ -609,16 +610,31 @@ export function AniBoxApp() {
     return () => observer.disconnect();
   }, [activeTab, hasNextPage, loading, loadMoreResults]);
 
+  const maybeTopUpRecommendations = (addedId: number) => {
+    if (activeTab !== "foryou") return;
+    if (recsLastFetchedCountRef.current < 10) return;
+    const remaining = recommendations.filter(
+      (rec) => rec.media.id !== addedId && !entries[rec.media.id]
+    ).length;
+    if (remaining < 10) {
+      setRecsRefreshNonce((n) => n + 1);
+    }
+  };
+
   const handleSaveEntry = (entry: UserEntry) => {
-    setEntries((prev) => ({ ...prev, [entry.anilistId]: entry }));
+    const nextEntries = { ...entries, [entry.anilistId]: entry };
+    entriesRef.current = nextEntries;
+    setEntries(nextEntries);
     void syncEntryToCloud(entry);
     setSelectedMedia(null);
+    maybeTopUpRecommendations(entry.anilistId);
   };
 
   const handleDeleteEntry = (anilistId: number) => {
     setEntries((prev) => {
       const next = { ...prev };
       delete next[anilistId];
+      entriesRef.current = next;
       return next;
     });
     void deleteEntryFromCloud(anilistId);
@@ -646,8 +662,11 @@ export function AniBoxApp() {
       updatedAt: now,
       media: item,
     };
-    setEntries((prev) => ({ ...prev, [item.id]: nextEntry }));
+    const nextEntries = { ...entries, [item.id]: nextEntry };
+    entriesRef.current = nextEntries;
+    setEntries(nextEntries);
     void syncEntryToCloud(nextEntry);
+    maybeTopUpRecommendations(item.id);
   };
 
   const handleQuickIncrement = (entry: UserEntry, e: React.MouseEvent) => {
@@ -697,7 +716,7 @@ export function AniBoxApp() {
     [entries]
   );
 
-  // Pick up to 5 personal favorites to power the "Pour toi" tab
+  // Pick up to 8 personal favorites to power the "Pour toi" tab
   const recommendationSeeds = useMemo<
     Array<RecommendationSeed & { title: string }>
   >(() => {
@@ -728,7 +747,7 @@ export function AniBoxApp() {
         if (prioDiff !== 0) return prioDiff;
         return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
       })
-      .slice(0, 5)
+      .slice(0, 8)
       .map((entry) => ({
         id: entry.anilistId,
         title: entry.media.titleDisplay,
@@ -741,6 +760,12 @@ export function AniBoxApp() {
               : 3),
       }));
   }, [allEntries, mediaFilter]);
+
+  // Immediately hide any recommendation that the user has just added to their list
+  const visibleRecommendations = useMemo(
+    () => recommendations.filter((rec) => !entries[rec.media.id]),
+    [recommendations, entries]
+  );
 
   // Fetch personalized recommendations when opening the "Pour toi" tab
   useEffect(() => {
@@ -804,11 +829,11 @@ export function AniBoxApp() {
           );
         }
         if (!controller.signal.aborted) {
-          setRecommendations(
-            Array.isArray(data.items)
-              ? (data.items as RecommendedMediaItem[])
-              : []
-          );
+          const nextItems = Array.isArray(data.items)
+            ? (data.items as RecommendedMediaItem[])
+            : [];
+          setRecommendations(nextItems);
+          recsLastFetchedCountRef.current = nextItems.length;
           recsSignatureRef.current = signature;
         }
       } catch (err) {
@@ -1445,18 +1470,18 @@ export function AniBoxApp() {
                     <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#00e054]" />
                     Calcul de tes recommandations personnalisées...
                   </div>
-                ) : recommendations.length === 0 ? (
+                ) : visibleRecommendations.length === 0 ? (
                   <div className="rounded-2xl border border-slate-800 bg-[#1c2228] p-12 text-center">
                     <p className="text-sm font-medium text-slate-300">
                       Aucune nouvelle recommandation trouvée pour ce filtre.
                     </p>
                     <p className="mt-1 text-xs text-slate-500">
-                      Essaie de passer le filtre sur « Tous » ou ajoute d&apos;autres œuvres à ta liste.
+                      Clique sur « Actualiser » pour charger d&apos;autres suggestions, ou passe le filtre sur « Tous ».
                     </p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-                    {recommendations.map((rec) => {
+                    {visibleRecommendations.map((rec) => {
                       const item = rec.media;
                       const entry = entries[item.id];
                       const progressText = entry ? formatProgress(entry) : null;

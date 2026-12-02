@@ -368,7 +368,7 @@ export async function getRecommendationsForSeeds(params: {
     }
     seenSeedIds.add(seed.id);
     uniqueSeeds.push(seed);
-    if (uniqueSeeds.length >= 5) break;
+    if (uniqueSeeds.length >= 8) break;
   }
 
   if (uniqueSeeds.length === 0) return [];
@@ -378,14 +378,14 @@ export async function getRecommendationsForSeeds(params: {
 
   const gql = `
     query GetRecommendationsForSeeds($ids: [Int]) {
-      Page(page: 1, perPage: 5) {
+      Page(page: 1, perPage: 8) {
         media(id_in: $ids, isAdult: false) {
           id
           title {
             romaji
             english
           }
-          recommendations(sort: RATING_DESC, perPage: 10) {
+          recommendations(sort: RATING_DESC, perPage: 15) {
             nodes {
               rating
               mediaRecommendation {

@@ -13,7 +13,7 @@ const bodySchema = z.object({
       })
     )
     .min(1)
-    .max(5),
+    .max(8),
   excludeIds: z
     .array(z.number().int().positive().max(MAX_GRAPHQL_INT))
     .max(500)
@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
       seeds: parsed.data.seeds,
       excludeIds: parsed.data.excludeIds,
       type: parsed.data.type,
-      limit: 20,
+      limit: 30,
     });
 
     return NextResponse.json({ items });
