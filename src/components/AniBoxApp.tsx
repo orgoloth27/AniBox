@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bookmark,
   BookOpen,
@@ -15,6 +15,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  X,
 } from "lucide-react";
 import type { EntryStatus, MediaItem, MediaType, UserEntry } from "@/lib/types";
 import {
@@ -57,6 +58,31 @@ function formatProgress(entry: UserEntry): string | null {
   return parts.length ? parts.join(" · ") : null;
 }
 
+function buildEntryPayload(entry: UserEntry) {
+  return {
+    anilistId: entry.anilistId,
+    mediaType: entry.mediaType,
+    status: entry.status,
+    progressEpisodes: entry.progressEpisodes,
+    progressChapters: entry.progressChapters,
+    progressVolumes: entry.progressVolumes,
+    rating: entry.rating,
+    review: entry.review,
+    media: {
+      titleRomaji: entry.media.titleRomaji,
+      titleEnglish: entry.media.titleEnglish,
+      coverUrl: entry.media.coverUrl,
+      bannerUrl: entry.media.bannerUrl,
+      format: entry.media.format,
+      seasonYear: entry.media.seasonYear,
+      episodes: entry.media.episodes,
+      chapters: entry.media.chapters,
+      volumes: entry.media.volumes,
+      averageScore: entry.media.averageScore,
+    },
+  };
+}
+
 export function AniBoxApp() {
   const [activeTab, setActiveTab] = useState<MainTab>("explore");
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("ALL");
@@ -72,27 +98,142 @@ export function AniBoxApp() {
   const [hydrated, setHydrated] = useState(false);
   const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
 
+  const supabaseReady = isSupabaseConfigured();
   const [authUser, setAuthUser] = useState<{ id: string; email: string } | null>(
     null
   );
+  const [authChecked, setAuthChecked] = useState(!supabaseReady);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
-  const supabaseReady = isSupabaseConfigured();
+  const [authError, setAuthError] = useState<string | null>(null);
+  const syncedUserIdRef = useRef<string | null>(null);
+  const syncInFlightRef = useRef(false);
 
-  const loadCloudEntries = useCallback(async () => {
+  // Read ?auth_error from Supabase callback redirect and clean up URL
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const errCode = params.get("auth_error");
+    if (!errCode) return;
+
+    params.delete("auth_error");
+    const nextSearch = params.toString();
+    const nextUrl = nextSearch
+      ? `${window.location.pathname}?${nextSearch}`
+      : window.location.pathname;
+    window.history.replaceState({}, "", nextUrl);
+
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setAuthError(
+        errCode === "callback_failed"
+          ? "Le lien de confirmation est invalide ou a expiré. Essaie de te reconnecter."
+          : "Erreur lors de l'authentification. Réessaie."
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const loadCloudEntries = useCallback(async (targetUserId: string) => {
+    if (syncInFlightRef.current) return;
+    syncInFlightRef.current = true;
     try {
       const res = await fetch("/api/entries");
-      if (!res.ok) return;
+      if (!res.ok || syncedUserIdRef.current !== targetUserId) return;
       const data = await res.json();
-      if (data.mode === "supabase" && Array.isArray(data.entries)) {
-        const map: Record<number, UserEntry> = {};
-        for (const entry of data.entries as UserEntry[]) {
-          map[entry.anilistId] = entry;
-        }
-        setEntries(map);
+      if (
+        data.mode !== "supabase" ||
+        !Array.isArray(data.entries) ||
+        syncedUserIdRef.current !== targetUserId
+      ) {
+        return;
       }
+
+      const cloudMap: Record<number, UserEntry> = {};
+      for (const entry of data.entries as UserEntry[]) {
+        cloudMap[entry.anilistId] = entry;
+      }
+
+      // Merge any guest localStorage entries that are not yet in the cloud account
+      let guestEntries: UserEntry[] = [];
+      try {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Record<number, UserEntry>;
+          guestEntries = Object.values(parsed).filter(
+            (e) => e && typeof e.anilistId === "number" && !cloudMap[e.anilistId]
+          );
+        }
+      } catch {
+        // Ignore corrupt localStorage
+      }
+
+      if (guestEntries.length > 0) {
+        const results = await Promise.allSettled(
+          guestEntries.map(async (guestEntry) => {
+            const postRes = await fetch("/api/entries", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(buildEntryPayload(guestEntry)),
+            });
+            if (!postRes.ok) throw new Error("Sync failed");
+            const payload = await postRes.json();
+            return (payload.entry as UserEntry) ?? guestEntry;
+          })
+        );
+
+        if (syncedUserIdRef.current !== targetUserId) return;
+
+        let imported = 0;
+        const failedMap: Record<number, UserEntry> = {};
+        results.forEach((r, idx) => {
+          if (r.status === "fulfilled") {
+            cloudMap[r.value.anilistId] = r.value;
+            imported += 1;
+          } else {
+            const failedEntry = guestEntries[idx];
+            if (failedEntry) {
+              failedMap[failedEntry.anilistId] = failedEntry;
+            }
+          }
+        });
+
+        const failedCount = Object.keys(failedMap).length;
+        try {
+          if (failedCount === 0) {
+            window.localStorage.removeItem(STORAGE_KEY);
+          } else {
+            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(failedMap));
+          }
+        } catch {
+          // Ignore storage errors
+        }
+
+        if (failedCount > 0) {
+          setSyncNotice(
+            `${imported > 0 ? `${imported} entrée(s) importée(s), mais ` : ""}${failedCount} entrée(s) locale(s) n'ont pas pu être synchronisées.`
+          );
+        } else if (imported > 0) {
+          setSyncNotice(
+            `${imported} entrée${imported > 1 ? "s" : ""} locale${imported > 1 ? "s" : ""} importée${imported > 1 ? "s" : ""} dans ton compte.`
+          );
+        }
+      } else {
+        try {
+          window.localStorage.removeItem(STORAGE_KEY);
+        } catch {
+          // Ignore storage errors
+        }
+      }
+
+      if (syncedUserIdRef.current !== targetUserId) return;
+      setEntries(cloudMap);
     } catch {
       // Keep current entries if network fails
+    } finally {
+      syncInFlightRef.current = false;
     }
   }, []);
 
@@ -104,8 +245,12 @@ export function AniBoxApp() {
     supabase.auth.getUser().then(({ data }) => {
       if (data.user) {
         setAuthUser({ id: data.user.id, email: data.user.email ?? "" });
-        void loadCloudEntries();
+        if (syncedUserIdRef.current !== data.user.id) {
+          syncedUserIdRef.current = data.user.id;
+          void loadCloudEntries(data.user.id);
+        }
       }
+      setAuthChecked(true);
     });
 
     const {
@@ -113,10 +258,25 @@ export function AniBoxApp() {
     } = supabase.auth.onAuthStateChange((_event, session) => {
       if (session?.user) {
         setAuthUser({ id: session.user.id, email: session.user.email ?? "" });
-        void loadCloudEntries();
+        if (syncedUserIdRef.current !== session.user.id) {
+          syncedUserIdRef.current = session.user.id;
+          void loadCloudEntries(session.user.id);
+        }
       } else {
+        const wasSignedIn = syncedUserIdRef.current !== null;
+        syncedUserIdRef.current = null;
         setAuthUser(null);
+        if (wasSignedIn) {
+          setEntries({});
+          setSyncNotice(null);
+          try {
+            window.localStorage.removeItem(STORAGE_KEY);
+          } catch {
+            // Ignore storage errors
+          }
+        }
       }
+      setAuthChecked(true);
     });
 
     return () => {
@@ -131,28 +291,7 @@ export function AniBoxApp() {
         const res = await fetch("/api/entries", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            anilistId: entry.anilistId,
-            mediaType: entry.mediaType,
-            status: entry.status,
-            progressEpisodes: entry.progressEpisodes,
-            progressChapters: entry.progressChapters,
-            progressVolumes: entry.progressVolumes,
-            rating: entry.rating,
-            review: entry.review,
-            media: {
-              titleRomaji: entry.media.titleRomaji,
-              titleEnglish: entry.media.titleEnglish,
-              coverUrl: entry.media.coverUrl,
-              bannerUrl: entry.media.bannerUrl,
-              format: entry.media.format,
-              seasonYear: entry.media.seasonYear,
-              episodes: entry.media.episodes,
-              chapters: entry.media.chapters,
-              volumes: entry.media.volumes,
-              averageScore: entry.media.averageScore,
-            },
-          }),
+          body: JSON.stringify(buildEntryPayload(entry)),
         });
         if (!res.ok) {
           setSyncNotice("Synchronisation cloud en attente (erreur réseau).");
@@ -179,14 +318,22 @@ export function AniBoxApp() {
   );
 
   const handleSignOut = async () => {
+    syncedUserIdRef.current = null;
+    setAuthUser(null);
+    setEntries({});
+    setSyncNotice(null);
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
     const supabase = createSupabaseBrowserClient();
     if (supabase) {
       await supabase.auth.signOut();
     }
-    setAuthUser(null);
   };
 
-  // Load saved entries from localStorage on mount
+  // Load saved entries from localStorage on mount (guest mode)
   useEffect(() => {
     let active = true;
     Promise.resolve().then(() => {
@@ -195,7 +342,7 @@ export function AniBoxApp() {
         const raw = window.localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw) as Record<number, UserEntry>;
-          setEntries(parsed);
+          setEntries((prev) => (Object.keys(prev).length > 0 ? prev : parsed));
         }
       } catch {
         // Ignore corrupt local storage
@@ -208,15 +355,15 @@ export function AniBoxApp() {
     };
   }, []);
 
-  // Persist entries to localStorage
+  // Persist entries to localStorage ONLY in guest mode (unauthenticated)
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || !authChecked || authUser) return;
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
     } catch {
       // Ignore quota errors
     }
-  }, [entries, hydrated]);
+  }, [entries, hydrated, authChecked, authUser]);
 
   // Debounce search input
   useEffect(() => {
@@ -514,9 +661,30 @@ export function AniBoxApp() {
 
       {/* Main content */}
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+        {authError && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
+            <span>{authError}</span>
+            <button
+              type="button"
+              onClick={() => setAuthError(null)}
+              aria-label="Fermer l'alerte"
+              className="rounded p-0.5 text-rose-300 hover:bg-rose-500/20 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
         {syncNotice && (
-          <div className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300">
-            {syncNotice}
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300">
+            <span>{syncNotice}</span>
+            <button
+              type="button"
+              onClick={() => setSyncNotice(null)}
+              aria-label="Fermer la notification"
+              className="rounded p-0.5 text-amber-300 hover:bg-amber-500/20 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         )}
         {/* Search & Type Filter Bar */}
@@ -896,7 +1064,7 @@ export function AniBoxApp() {
       {showAuthModal && (
         <AuthModal
           onClose={() => setShowAuthModal(false)}
-          onAuthSuccess={() => void loadCloudEntries()}
+          onAuthSuccess={() => setAuthError(null)}
         />
       )}
     </div>

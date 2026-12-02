@@ -19,6 +19,10 @@ export async function POST() {
     return NextResponse.json({ error: "Non authentifié." }, { status: 401 });
   }
 
+  if (user.user_metadata?.welcome_email_sent) {
+    return NextResponse.json({ sent: false, reason: "already_sent" });
+  }
+
   try {
     const username =
       (typeof user.user_metadata?.username === "string" &&
@@ -29,6 +33,12 @@ export async function POST() {
       to: user.email,
       username,
     });
+
+    if (result.sent) {
+      await supabase.auth.updateUser({
+        data: { welcome_email_sent: true },
+      });
+    }
 
     return NextResponse.json(result);
   } catch (err) {

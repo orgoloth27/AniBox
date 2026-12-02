@@ -3,6 +3,25 @@ import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { EntryStatus, MediaType, UserEntry } from "@/lib/types";
 
+const anilistImageUrl = z
+  .string()
+  .url()
+  .refine(
+    (u) => {
+      try {
+        const parsed = new URL(u);
+        return (
+          parsed.protocol === "https:" &&
+          (parsed.hostname === "anilist.co" ||
+            parsed.hostname.endsWith(".anilist.co"))
+        );
+      } catch {
+        return false;
+      }
+    },
+    "URL d'image AniList invalide"
+  );
+
 const upsertEntrySchema = z.object({
   anilistId: z.number().int().positive(),
   mediaType: z.enum(["ANIME", "MANGA"]),
@@ -22,10 +41,10 @@ const upsertEntrySchema = z.object({
     .default(null),
   review: z.string().max(2000).default(""),
   media: z.object({
-    titleRomaji: z.string().min(1),
-    titleEnglish: z.string().nullable().optional(),
-    coverUrl: z.string().url().nullable().optional(),
-    bannerUrl: z.string().url().nullable().optional(),
+    titleRomaji: z.string().min(1).max(300),
+    titleEnglish: z.string().max(300).nullable().optional(),
+    coverUrl: anilistImageUrl.nullable().optional(),
+    bannerUrl: anilistImageUrl.nullable().optional(),
     format: z.string().nullable().optional(),
     seasonYear: z.number().int().nullable().optional(),
     episodes: z.number().int().nullable().optional(),
@@ -164,21 +183,24 @@ export async function POST(request: NextRequest) {
   const d = parsed.data;
   const now = new Date().toISOString();
 
-  const { error: cacheError } = await supabase.from("media_cache").upsert({
-    anilist_id: d.anilistId,
-    media_type: d.mediaType,
-    title_romaji: d.media.titleRomaji,
-    title_english: d.media.titleEnglish ?? null,
-    cover_url: d.media.coverUrl ?? null,
-    banner_url: d.media.bannerUrl ?? null,
-    format: d.media.format ?? null,
-    season_year: d.media.seasonYear ?? null,
-    episodes: d.media.episodes ?? null,
-    chapters: d.media.chapters ?? null,
-    volumes: d.media.volumes ?? null,
-    average_score: d.media.averageScore ?? null,
-    updated_at: now,
-  });
+  const { error: cacheError } = await supabase.from("media_cache").upsert(
+    {
+      anilist_id: d.anilistId,
+      media_type: d.mediaType,
+      title_romaji: d.media.titleRomaji,
+      title_english: d.media.titleEnglish ?? null,
+      cover_url: d.media.coverUrl ?? null,
+      banner_url: d.media.bannerUrl ?? null,
+      format: d.media.format ?? null,
+      season_year: d.media.seasonYear ?? null,
+      episodes: d.media.episodes ?? null,
+      chapters: d.media.chapters ?? null,
+      volumes: d.media.volumes ?? null,
+      average_score: d.media.averageScore ?? null,
+      updated_at: now,
+    },
+    { onConflict: "anilist_id", ignoreDuplicates: true }
+  );
 
   if (cacheError) {
     return NextResponse.json({ error: cacheError.message }, { status: 500 });
