@@ -47,3 +47,15 @@ export interface UserEntry {
   updatedAt: string; // ISO string
   media: MediaItem;
 }
+
+export interface RecommendationSeed {
+  id: number;
+  title?: string;
+  weight: number;
+}
+
+export interface RecommendedMediaItem {
+  media: MediaItem;
+  reasons: string[];
+  matchScore: number;
+}

@@ -14,13 +14,21 @@ import {
   LogIn,
   LogOut,
   Plus,
+  RefreshCw,
   Search,
   Shield,
   Sparkles,
   User,
   X,
 } from "lucide-react";
-import type { EntryStatus, MediaItem, MediaType, UserEntry } from "@/lib/types";
+import type {
+  EntryStatus,
+  MediaItem,
+  MediaType,
+  RecommendationSeed,
+  RecommendedMediaItem,
+  UserEntry,
+} from "@/lib/types";
 import {
   createSupabaseBrowserClient,
   isSupabaseConfigured,
@@ -29,7 +37,7 @@ import { AuthModal } from "./AuthModal";
 import { LogModal } from "./LogModal";
 import { StarRatingDisplay } from "./StarRating";
 
-type MainTab = "explore" | "list" | "diary";
+type MainTab = "explore" | "foryou" | "list" | "diary";
 type MediaFilter = "ALL" | MediaType;
 type StatusFilter = "ALL" | EntryStatus;
 
@@ -108,6 +116,16 @@ function formatProgress(entry: UserEntry): string | null {
   return parts.length ? parts.join(" · ") : null;
 }
 
+function formatRecommendationReason(reasons: string[]): string {
+  if (reasons.length === 0) return "Recommandé pour toi";
+  if (reasons.length === 1) return `Parce que tu as aimé ${reasons[0]}`;
+  if (reasons.length === 2) {
+    return `Parce que tu as aimé ${reasons[0]} et ${reasons[1]}`;
+  }
+  const extra = reasons.length - 2;
+  return `Parce que tu as aimé ${reasons[0]}, ${reasons[1]} et ${extra} autre${extra > 1 ? "s" : ""}`;
+}
+
 function buildEntryPayload(entry: UserEntry) {
   return {
     anilistId: entry.anilistId,
@@ -157,6 +175,17 @@ export function AniBoxApp() {
   const [entries, setEntries] = useState<Record<number, UserEntry>>({});
   const [hydrated, setHydrated] = useState(false);
   const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
+
+  const [recommendations, setRecommendations] = useState<RecommendedMediaItem[]>([]);
+  const [recsLoading, setRecsLoading] = useState(false);
+  const [recsError, setRecsError] = useState<string | null>(null);
+  const [recsRefreshNonce, setRecsRefreshNonce] = useState(0);
+  const recsSignatureRef = useRef<string>("");
+  const entriesRef = useRef<Record<number, UserEntry>>({});
+
+  useEffect(() => {
+    entriesRef.current = entries;
+  }, [entries]);
 
   const supabaseReady = isSupabaseConfigured();
   const [authUser, setAuthUser] = useState<{
@@ -668,6 +697,140 @@ export function AniBoxApp() {
     [entries]
   );
 
+  // Pick up to 5 personal favorites to power the "Pour toi" tab
+  const recommendationSeeds = useMemo<
+    Array<RecommendationSeed & { title: string }>
+  >(() => {
+    const statusPriority: Record<EntryStatus, number> = {
+      COMPLETED: 3,
+      IN_PROGRESS: 2,
+      WATCHLIST: 1,
+      DROPPED: 0,
+    };
+
+    const eligible = allEntries.filter(
+      (entry) =>
+        entry.status !== "DROPPED" &&
+        (entry.rating === null || entry.rating >= 3.5)
+    );
+
+    const pool =
+      mediaFilter !== "ALL"
+        ? eligible.filter((entry) => entry.mediaType === mediaFilter)
+        : eligible;
+
+    return [...pool]
+      .sort((a, b) => {
+        const ratingA = a.rating ?? -1;
+        const ratingB = b.rating ?? -1;
+        if (ratingB !== ratingA) return ratingB - ratingA;
+        const prioDiff = statusPriority[b.status] - statusPriority[a.status];
+        if (prioDiff !== 0) return prioDiff;
+        return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+      })
+      .slice(0, 5)
+      .map((entry) => ({
+        id: entry.anilistId,
+        title: entry.media.titleDisplay,
+        weight:
+          entry.rating ??
+          (entry.status === "COMPLETED"
+            ? 4
+            : entry.status === "IN_PROGRESS"
+              ? 3.5
+              : 3),
+      }));
+  }, [allEntries, mediaFilter]);
+
+  // Fetch personalized recommendations when opening the "Pour toi" tab
+  useEffect(() => {
+    if (activeTab !== "foryou" || !hydrated) return;
+
+    if (recommendationSeeds.length === 0) {
+      recsSignatureRef.current = "";
+      let active = true;
+      Promise.resolve().then(() => {
+        if (!active) return;
+        setRecsLoading(false);
+        setRecsError(null);
+      });
+      return () => {
+        active = false;
+      };
+    }
+
+    const signature = JSON.stringify({
+      seeds: recommendationSeeds.map((s) => [s.id, s.weight]),
+      type: mediaFilter,
+      nonce: recsRefreshNonce,
+    });
+
+    if (recsSignatureRef.current === signature) {
+      let active = true;
+      Promise.resolve().then(() => {
+        if (!active) return;
+        setRecsLoading(false);
+        setRecsError(null);
+      });
+      return () => {
+        active = false;
+      };
+    }
+
+    const controller = new AbortController();
+    const excludeIds = Object.keys(entriesRef.current)
+      .map((id) => Number(id))
+      .filter((id) => Number.isInteger(id) && id > 0)
+      .slice(0, 500);
+
+    async function loadRecommendations() {
+      setRecsLoading(true);
+      setRecsError(null);
+      try {
+        const res = await fetch("/api/media/recommendations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            seeds: recommendationSeeds.map(({ id, weight }) => ({ id, weight })),
+            excludeIds,
+            type: mediaFilter,
+          }),
+          signal: controller.signal,
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(
+            data.error || "Erreur lors du calcul des recommandations."
+          );
+        }
+        if (!controller.signal.aborted) {
+          setRecommendations(
+            Array.isArray(data.items)
+              ? (data.items as RecommendedMediaItem[])
+              : []
+          );
+          recsSignatureRef.current = signature;
+        }
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setRecsError(
+          err instanceof Error
+            ? err.message
+            : "Impossible de charger tes recommandations."
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setRecsLoading(false);
+        }
+      }
+    }
+
+    void loadRecommendations();
+    return () => {
+      controller.abort();
+    };
+  }, [activeTab, hydrated, recommendationSeeds, mediaFilter, recsRefreshNonce]);
+
   const filteredEntries = useMemo(() => {
     return allEntries.filter((entry) => {
       if (mediaFilter !== "ALL" && entry.mediaType !== mediaFilter) return false;
@@ -744,6 +907,18 @@ export function AniBoxApp() {
             >
               <Compass className="h-3.5 w-3.5" />
               Explorer
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("foryou")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                activeTab === "foryou"
+                  ? "bg-[#2c3440] text-white"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[#00e054]" />
+              Pour toi
             </button>
             <button
               type="button"
@@ -880,12 +1055,18 @@ export function AniBoxApp() {
           ) : (
             <div>
               <h1 className="text-xl font-bold text-white">
-                {activeTab === "list" ? "Ma Collection" : "Journal de visionnage & lecture"}
+                {activeTab === "foryou"
+                  ? "Recommandations pour toi"
+                  : activeTab === "list"
+                    ? "Ma Collection"
+                    : "Journal de visionnage & lecture"}
               </h1>
               <p className="text-xs text-slate-400">
-                {activeTab === "list"
-                  ? "Clique sur une œuvre pour ajuster ta note, ton statut ou ton compteur."
-                  : "Historique chronologique de tes ajouts et critiques."}
+                {activeTab === "foryou"
+                  ? "Sélection 100 % personnelle calculée uniquement à partir de tes favoris et de ce que tu as vu ou lu."
+                  : activeTab === "list"
+                    ? "Clique sur une œuvre pour ajuster ta note, ton statut ou ton compteur."
+                    : "Historique chronologique de tes ajouts et critiques."}
               </p>
             </div>
           )}
@@ -1182,6 +1363,214 @@ export function AniBoxApp() {
                   </p>
                 )}
               </div>
+            )}
+          </section>
+        )}
+
+        {/* FOR YOU TAB */}
+        {activeTab === "foryou" && (
+          <section>
+            {recommendationSeeds.length === 0 ? (
+              <div className="rounded-2xl border border-slate-800 bg-[#1c2228] p-12 text-center">
+                <Sparkles className="mx-auto mb-3 h-8 w-8 text-[#00e054]" />
+                <p className="text-sm font-semibold text-white">
+                  {mediaFilter === "ANIME"
+                    ? "Aucun animé favori pour le moment"
+                    : mediaFilter === "MANGA"
+                      ? "Aucun manga favori pour le moment"
+                      : "Tes recommandations personnelles arrivent bientôt"}
+                </p>
+                <p className="mx-auto mt-1.5 max-w-md text-xs text-slate-400">
+                  {mediaFilter !== "ALL"
+                    ? `Ajoute ou note au moins 1 ${mediaFilter === "ANIME" ? "animé" : "manga"} (3,5★ et plus, ou en cours / terminé) — ou passe le filtre sur « Tous ».`
+                    : "Ajoute ou note au moins 1 ou 2 animés / mangas que tu aimes (3,5★ et plus, ou en cours / terminés) pour générer une sélection taillée sur mesure."}
+                </p>
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                  {mediaFilter !== "ALL" && (
+                    <button
+                      type="button"
+                      onClick={() => setMediaFilter("ALL")}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#14181c] px-4 py-2 text-xs font-semibold text-slate-200 transition hover:border-[#00e054] hover:text-white"
+                    >
+                      Voir toutes les recommandations
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("explore")}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#00e054] px-4 py-2 text-xs font-bold text-[#14181c] transition hover:bg-[#19f06a]"
+                  >
+                    <Compass className="h-3.5 w-3.5" />
+                    Explorer le catalogue
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#1c2228] px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <span className="font-medium text-slate-400">
+                      Basé sur tes favoris :
+                    </span>
+                    {recommendationSeeds.map((seed) => (
+                      <span
+                        key={seed.id}
+                        className="rounded-full border border-[#00e054]/30 bg-[#00e054]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#00e054]"
+                      >
+                        {seed.title}
+                      </span>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={recsLoading}
+                    onClick={() => setRecsRefreshNonce((n) => n + 1)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#14181c] px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-[#00e054] hover:text-white disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${recsLoading ? "animate-spin text-[#00e054]" : ""}`}
+                    />
+                    Actualiser
+                  </button>
+                </div>
+
+                {recsError && (
+                  <div className="mb-6 rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-300">
+                    {recsError}
+                  </div>
+                )}
+
+                {recsLoading ? (
+                  <div className="flex items-center justify-center py-24 text-slate-400">
+                    <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#00e054]" />
+                    Calcul de tes recommandations personnalisées...
+                  </div>
+                ) : recommendations.length === 0 ? (
+                  <div className="rounded-2xl border border-slate-800 bg-[#1c2228] p-12 text-center">
+                    <p className="text-sm font-medium text-slate-300">
+                      Aucune nouvelle recommandation trouvée pour ce filtre.
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Essaie de passer le filtre sur « Tous » ou ajoute d&apos;autres œuvres à ta liste.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                    {recommendations.map((rec) => {
+                      const item = rec.media;
+                      const entry = entries[item.id];
+                      const progressText = entry ? formatProgress(entry) : null;
+
+                      return (
+                        <article
+                          key={item.id}
+                          onClick={() => setSelectedMedia(item)}
+                          className="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#1c2228] transition hover:-translate-y-0.5 hover:border-[#00e054]/70 hover:shadow-xl"
+                        >
+                          <div className="relative aspect-[2/3] w-full overflow-hidden bg-slate-900">
+                            {item.coverUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={item.coverUrl}
+                                alt={item.titleDisplay}
+                                loading="lazy"
+                                className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                              />
+                            ) : (
+                              <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                                Sans affiche
+                              </div>
+                            )}
+
+                            {/* Top-left type badge */}
+                            <span className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-200 backdrop-blur-xs">
+                              {item.type === "ANIME" ? "Animé" : "Manga"}
+                            </span>
+
+                            {/* Multi-seed match badge */}
+                            {rec.reasons.length >= 2 && (
+                              <span className="absolute left-2 top-8 rounded bg-[#00e054]/90 px-1.5 py-0.5 text-[10px] font-bold text-[#14181c] shadow">
+                                {rec.reasons.length}× match
+                              </span>
+                            )}
+
+                            {/* Quick Watchlist toggle button */}
+                            <button
+                              type="button"
+                              aria-label={
+                                entry?.status === "WATCHLIST"
+                                  ? "Retirer de la watchlist"
+                                  : "Ajouter à la watchlist"
+                              }
+                              onClick={(e) => handleQuickWatchlist(item, e)}
+                              className={`absolute right-2 top-2 rounded-full p-1.5 backdrop-blur-xs transition ${
+                                entry?.status === "WATCHLIST"
+                                  ? "bg-[#40bcf4] text-[#14181c]"
+                                  : "bg-black/65 text-slate-200 opacity-90 hover:bg-[#40bcf4] hover:text-[#14181c]"
+                              }`}
+                            >
+                              <Bookmark className="h-3.5 w-3.5 fill-current" />
+                            </button>
+
+                            {/* Existing entry overlay badge */}
+                            {entry && (
+                              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2.5 pb-2 pt-6">
+                                <div className="flex items-center justify-between gap-1">
+                                  <span
+                                    className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${STATUS_BADGE_CLASS[entry.status]}`}
+                                  >
+                                    {STATUS_LABELS[entry.status]}
+                                  </span>
+                                  <StarRatingDisplay value={entry.rating} />
+                                </div>
+                                {progressText && (
+                                  <p className="mt-1 text-[10px] font-medium text-slate-300">
+                                    {progressText}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex flex-1 flex-col justify-between p-2.5">
+                            <div>
+                              <h3 className="line-clamp-2 text-xs font-semibold text-slate-100 group-hover:text-white">
+                                {item.titleDisplay}
+                              </h3>
+                              <p
+                                className="mt-1 line-clamp-2 text-[10px] leading-snug text-[#00e054]/90"
+                                title={formatRecommendationReason(rec.reasons)}
+                              >
+                                {formatRecommendationReason(rec.reasons)}
+                              </p>
+                            </div>
+                            <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                              <p className="truncate">
+                                {item.seasonYear ?? "—"}
+                                {item.type === "ANIME" && item.episodes
+                                  ? ` • ${item.episodes} ép.`
+                                  : ""}
+                                {item.type === "MANGA" && item.volumes
+                                  ? ` • ${item.volumes} tomes`
+                                  : ""}
+                              </p>
+                              <Link
+                                href={`/media/${item.id}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-medium text-slate-400 transition hover:text-[#00e054]"
+                                title={`Voir la fiche de ${item.titleDisplay}`}
+                              >
+                                Fiche
+                                <ArrowUpRight className="h-3 w-3" />
+                              </Link>
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
             )}
           </section>
         )}

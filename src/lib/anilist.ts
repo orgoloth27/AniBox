@@ -1,4 +1,10 @@
-import type { MediaItem, MediaRelation, MediaType } from "./types";
+import type {
+  MediaItem,
+  MediaRelation,
+  MediaType,
+  RecommendationSeed,
+  RecommendedMediaItem,
+} from "./types";
 
 const ANILIST_ENDPOINT = "https://graphql.anilist.co";
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes in-memory cache to protect AniList rate limits
@@ -332,4 +338,139 @@ export async function getMediaById(id: number): Promise<MediaItem | null> {
   );
 
   return data?.Media ? normalizeMedia(data.Media) : null;
+}
+
+interface AniListSeedRecommendationsMedia {
+  id: number;
+  title: {
+    romaji: string;
+    english: string | null;
+  };
+  recommendations?: {
+    nodes?: Array<{
+      rating?: number | null;
+      mediaRecommendation?: (AniListRawMedia & { isAdult?: boolean | null }) | null;
+    } | null> | null;
+  } | null;
+}
+
+export async function getRecommendationsForSeeds(params: {
+  seeds: RecommendationSeed[];
+  excludeIds?: number[];
+  type?: MediaType | "ALL";
+  limit?: number;
+}): Promise<RecommendedMediaItem[]> {
+  const uniqueSeeds: RecommendationSeed[] = [];
+  const seenSeedIds = new Set<number>();
+  for (const seed of params.seeds) {
+    if (!Number.isInteger(seed.id) || seed.id <= 0 || seenSeedIds.has(seed.id)) {
+      continue;
+    }
+    seenSeedIds.add(seed.id);
+    uniqueSeeds.push(seed);
+    if (uniqueSeeds.length >= 5) break;
+  }
+
+  if (uniqueSeeds.length === 0) return [];
+
+  const sortedIds = uniqueSeeds.map((s) => s.id).sort((a, b) => a - b);
+  const seedById = new Map(uniqueSeeds.map((s) => [s.id, s]));
+
+  const gql = `
+    query GetRecommendationsForSeeds($ids: [Int]) {
+      Page(page: 1, perPage: 5) {
+        media(id_in: $ids, isAdult: false) {
+          id
+          title {
+            romaji
+            english
+          }
+          recommendations(sort: RATING_DESC, perPage: 10) {
+            nodes {
+              rating
+              mediaRecommendation {
+                isAdult
+                ${MEDIA_FIELDS}
+              }
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  const cacheKey = `recs:${sortedIds.join(",")}`;
+  const data = await queryAniList<{
+    Page?: {
+      media?: AniListSeedRecommendationsMedia[];
+    };
+  }>(gql, { ids: sortedIds }, cacheKey);
+
+  const excludeSet = new Set<number>([...(params.excludeIds ?? []), ...sortedIds]);
+  const filterType = params.type && params.type !== "ALL" ? params.type : null;
+
+  const candidates = new Map<
+    number,
+    {
+      media: MediaItem;
+      reasons: string[];
+      baseScore: number;
+      seedCount: number;
+    }
+  >();
+
+  for (const seedMedia of data?.Page?.media ?? []) {
+    const seed = seedById.get(seedMedia.id);
+    if (!seed) continue;
+
+    const seedLabel =
+      seedMedia.title.english || seedMedia.title.romaji || "Sans titre";
+
+    for (const node of seedMedia.recommendations?.nodes ?? []) {
+      const rec = node?.mediaRecommendation;
+      if (!rec || rec.isAdult) continue;
+      if (excludeSet.has(rec.id)) continue;
+      if (filterType && rec.type !== filterType) continue;
+
+      const communityRating = node?.rating ?? 0;
+      if (communityRating < 0) continue;
+
+      // Logarithmic scaling keeps popular titles from drowning out strong multi-seed matches
+      const contribution = Math.log1p(Math.max(1, communityRating)) * seed.weight;
+      const existing = candidates.get(rec.id);
+
+      if (existing) {
+        existing.baseScore += contribution;
+        if (!existing.reasons.includes(seedLabel)) {
+          existing.reasons.push(seedLabel);
+          existing.seedCount += 1;
+        }
+      } else {
+        candidates.set(rec.id, {
+          media: normalizeMedia(rec),
+          reasons: [seedLabel],
+          baseScore: contribution,
+          seedCount: 1,
+        });
+      }
+    }
+  }
+
+  const limit = params.limit ?? 20;
+  return Array.from(candidates.values())
+    .map((c) => {
+      // Strong overlap bonus when multiple user favorites point to the same work
+      const overlapBonus = c.seedCount > 1 ? c.seedCount * 15 : 0;
+      const qualityBonus = c.media.averageScore ? c.media.averageScore / 25 : 0;
+      return {
+        media: c.media,
+        reasons: c.reasons,
+        matchScore: Math.round((c.baseScore + overlapBonus + qualityBonus) * 10) / 10,
+      };
+    })
+    .sort((a, b) => {
+      if (b.matchScore !== a.matchScore) return b.matchScore - a.matchScore;
+      return (b.media.averageScore ?? 0) - (a.media.averageScore ?? 0);
+    })
+    .slice(0, limit);
 }
