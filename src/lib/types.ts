@@ -26,6 +26,7 @@ export interface MediaItem {
   status: string | null;
   seasonYear: number | null;
   episodes: number | null;
+  nextAiringEpisode?: number | null;
   chapters: number | null;
   volumes: number | null;
   averageScore: number | null;

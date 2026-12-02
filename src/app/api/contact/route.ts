@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { sendContactNotificationEmail } from "@/lib/email";
 
 const contactPayloadSchema = z.object({
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, emailSent: false });
   }
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = createSupabaseAdminClient();
   if (!supabase) {
     return NextResponse.json(
       { error: "Service de contact temporairement indisponible." },

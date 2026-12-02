@@ -47,6 +47,7 @@ interface AniListRawMedia {
   seasonYear?: number | null;
   startDate?: { year?: number | null } | null;
   episodes?: number | null;
+  nextAiringEpisode?: { episode?: number | null } | null;
   chapters?: number | null;
   volumes?: number | null;
   averageScore?: number | null;
@@ -109,6 +110,7 @@ function normalizeMedia(raw: AniListRawMedia): MediaItem {
     status: raw.status ?? null,
     seasonYear: raw.seasonYear ?? raw.startDate?.year ?? null,
     episodes: raw.episodes ?? null,
+    nextAiringEpisode: raw.nextAiringEpisode?.episode ?? null,
     chapters: raw.chapters ?? null,
     volumes: raw.volumes ?? null,
     averageScore: raw.averageScore ?? null,
@@ -186,6 +188,9 @@ const MEDIA_FIELDS = `
     year
   }
   episodes
+  nextAiringEpisode {
+    episode
+  }
   chapters
   volumes
   averageScore

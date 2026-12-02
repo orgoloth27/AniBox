@@ -56,6 +56,21 @@ const STATUS_OPTIONS: Array<{
   },
 ];
 
+function getMaxReleasedEpisodes(m: MediaItem): number | null {
+  if (m.type !== "ANIME") return null;
+  if (m.status === "NOT_YET_RELEASED") return 0;
+  if (m.nextAiringEpisode && m.nextAiringEpisode > 0) {
+    return Math.max(0, m.nextAiringEpisode - 1);
+  }
+  return m.episodes ?? null;
+}
+
+function clampProgress(val: number, max: number | null): number {
+  const safe = Number.isFinite(val) ? Math.floor(val) : 0;
+  const nonNegative = Math.max(0, safe);
+  return max !== null ? Math.min(max, nonNegative) : nonNegative;
+}
+
 export function LogModal({
   media,
   existingEntry,
@@ -67,12 +82,21 @@ export function LogModal({
   const [detailedMedia, setDetailedMedia] = useState<MediaItem>(media);
   const [loadingDetails, setLoadingDetails] = useState(true);
 
+  const initialMaxEpisodes = getMaxReleasedEpisodes(media);
   const [status, setStatus] = useState<EntryStatus>(
-    existingEntry?.status ?? "COMPLETED"
+    existingEntry?.status ??
+      (media.status === "NOT_YET_RELEASED"
+        ? "WATCHLIST"
+        : media.status === "RELEASING"
+          ? "IN_PROGRESS"
+          : "COMPLETED")
   );
   const [progressEpisodes, setProgressEpisodes] = useState<number>(
-    existingEntry?.progressEpisodes ??
-      (media.type === "ANIME" && media.episodes ? media.episodes : 0)
+    clampProgress(
+      existingEntry?.progressEpisodes ??
+        (media.type === "ANIME" && initialMaxEpisodes ? initialMaxEpisodes : 0),
+      initialMaxEpisodes
+    )
   );
   const [progressVolumes, setProgressVolumes] = useState<number>(
     existingEntry?.progressVolumes ?? 0
@@ -85,13 +109,28 @@ export function LogModal({
   );
   const [review, setReview] = useState<string>(existingEntry?.review ?? "");
 
+  const maxEpisodes = getMaxReleasedEpisodes(detailedMedia);
+  const maxVolumes =
+    detailedMedia.status === "NOT_YET_RELEASED" ? 0 : detailedMedia.volumes;
+  const maxChapters =
+    detailedMedia.status === "NOT_YET_RELEASED" ? 0 : detailedMedia.chapters;
+
   useEffect(() => {
     const controller = new AbortController();
     fetch(`/api/media/${media.id}`, { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!controller.signal.aborted && data?.item) {
-          setDetailedMedia(data.item);
+          const item = data.item as MediaItem;
+          setDetailedMedia(item);
+          const nextMaxEp = getMaxReleasedEpisodes(item);
+          if (nextMaxEp !== null) {
+            setProgressEpisodes((v) => clampProgress(v, nextMaxEp));
+          }
+          if (item.status === "NOT_YET_RELEASED") {
+            setProgressVolumes(0);
+            setProgressChapters(0);
+          }
         }
       })
       .catch(() => {
@@ -116,12 +155,12 @@ export function LogModal({
   const handleStatusChange = (next: EntryStatus) => {
     setStatus(next);
     if (next === "COMPLETED") {
-      if (detailedMedia.type === "ANIME" && detailedMedia.episodes) {
-        setProgressEpisodes(detailedMedia.episodes);
+      if (detailedMedia.type === "ANIME" && maxEpisodes !== null) {
+        setProgressEpisodes(maxEpisodes);
       }
       if (detailedMedia.type === "MANGA") {
-        if (detailedMedia.volumes) setProgressVolumes(detailedMedia.volumes);
-        if (detailedMedia.chapters) setProgressChapters(detailedMedia.chapters);
+        if (maxVolumes !== null) setProgressVolumes(maxVolumes);
+        if (maxChapters !== null) setProgressChapters(maxChapters);
       }
     }
     if (next === "WATCHLIST" && !existingEntry) {
@@ -138,9 +177,9 @@ export function LogModal({
       anilistId: detailedMedia.id,
       mediaType: detailedMedia.type,
       status,
-      progressEpisodes: Math.max(0, progressEpisodes),
-      progressVolumes: Math.max(0, progressVolumes),
-      progressChapters: Math.max(0, progressChapters),
+      progressEpisodes: clampProgress(progressEpisodes, maxEpisodes),
+      progressVolumes: clampProgress(progressVolumes, maxVolumes),
+      progressChapters: clampProgress(progressChapters, maxChapters),
       rating,
       review: review.trim(),
       loggedAt: existingEntry?.loggedAt ?? now,
@@ -304,19 +343,31 @@ export function LogModal({
 
           {/* Quick progress counters */}
           <div className="mb-5 rounded-xl border border-slate-800 bg-[#14181c] p-4">
-            <div className="mb-2 flex items-center justify-between">
+            <div className="mb-2 flex items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Compteur rapide
               </span>
-              {detailedMedia.type === "ANIME" && detailedMedia.episodes && (
+              {detailedMedia.type === "ANIME" && (
                 <span className="text-xs text-slate-500">
-                  Total : {detailedMedia.episodes} ép.
+                  {detailedMedia.status === "NOT_YET_RELEASED"
+                    ? "Pas encore diffusé (0 ép. sorti)"
+                    : detailedMedia.nextAiringEpisode
+                      ? `Sortis : ${maxEpisodes} ép.${detailedMedia.episodes ? ` / ${detailedMedia.episodes}` : ""}`
+                      : detailedMedia.episodes
+                        ? `Total : ${detailedMedia.episodes} ép.`
+                        : "En cours"}
                 </span>
               )}
               {detailedMedia.type === "MANGA" && (
                 <span className="text-xs text-slate-500">
-                  {detailedMedia.volumes ? `${detailedMedia.volumes} tomes` : "En cours"}
-                  {detailedMedia.chapters ? ` • ${detailedMedia.chapters} chap.` : ""}
+                  {detailedMedia.status === "NOT_YET_RELEASED"
+                    ? "Pas encore paru"
+                    : (
+                      <>
+                        {detailedMedia.volumes ? `${detailedMedia.volumes} tomes` : "En cours"}
+                        {detailedMedia.chapters ? ` • ${detailedMedia.chapters} chap.` : ""}
+                      </>
+                    )}
                 </span>
               )}
             </div>
@@ -328,32 +379,33 @@ export function LogModal({
                   <button
                     type="button"
                     aria-label="Retirer un épisode"
+                    disabled={progressEpisodes <= 0}
                     onClick={() => setProgressEpisodes((v) => Math.max(0, v - 1))}
-                    className="rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-slate-500"
+                    className="rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Minus className="h-4 w-4" />
                   </button>
                   <input
                     type="number"
                     min={0}
-                    max={detailedMedia.episodes ?? 9999}
+                    max={maxEpisodes ?? 9999}
+                    disabled={maxEpisodes === 0}
                     value={progressEpisodes}
                     onChange={(e) =>
-                      setProgressEpisodes(Math.max(0, Number(e.target.value) || 0))
+                      setProgressEpisodes(
+                        clampProgress(Number(e.target.value) || 0, maxEpisodes)
+                      )
                     }
-                    className="w-20 rounded-md border border-slate-700 bg-[#1c2228] px-2 py-1 text-center text-sm font-semibold text-white focus:border-[#00e054] focus:outline-none"
+                    className="w-20 rounded-md border border-slate-700 bg-[#1c2228] px-2 py-1 text-center text-sm font-semibold text-white focus:border-[#00e054] focus:outline-none disabled:opacity-50"
                   />
                   <button
                     type="button"
                     aria-label="Ajouter un épisode"
+                    disabled={maxEpisodes !== null && progressEpisodes >= maxEpisodes}
                     onClick={() =>
-                      setProgressEpisodes((v) =>
-                        detailedMedia.episodes
-                          ? Math.min(detailedMedia.episodes, v + 1)
-                          : v + 1
-                      )
+                      setProgressEpisodes((v) => clampProgress(v + 1, maxEpisodes))
                     }
-                    className="rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-[#00e054] hover:text-[#00e054]"
+                    className="rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-[#00e054] hover:text-[#00e054] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Plus className="h-4 w-4" />
                   </button>
@@ -367,26 +419,33 @@ export function LogModal({
                     <button
                       type="button"
                       aria-label="Retirer un tome"
+                      disabled={progressVolumes <= 0}
                       onClick={() => setProgressVolumes((v) => Math.max(0, v - 1))}
-                      className="rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-slate-500"
+                      className="rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Minus className="h-3.5 w-3.5" />
                     </button>
                     <input
                       type="number"
                       min={0}
-                      max={detailedMedia.volumes ?? 9999}
+                      max={maxVolumes ?? 9999}
+                      disabled={maxVolumes === 0}
                       value={progressVolumes}
                       onChange={(e) =>
-                        setProgressVolumes(Math.max(0, Number(e.target.value) || 0))
+                        setProgressVolumes(
+                          clampProgress(Number(e.target.value) || 0, maxVolumes)
+                        )
                       }
-                      className="w-16 rounded-md border border-slate-700 bg-[#1c2228] px-2 py-1 text-center text-sm font-semibold text-white focus:border-[#00e054] focus:outline-none"
+                      className="w-16 rounded-md border border-slate-700 bg-[#1c2228] px-2 py-1 text-center text-sm font-semibold text-white focus:border-[#00e054] focus:outline-none disabled:opacity-50"
                     />
                     <button
                       type="button"
                       aria-label="Ajouter un tome"
-                      onClick={() => setProgressVolumes((v) => v + 1)}
-                      className="rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-[#00e054] hover:text-[#00e054]"
+                      disabled={maxVolumes !== null && progressVolumes >= maxVolumes}
+                      onClick={() =>
+                        setProgressVolumes((v) => clampProgress(v + 1, maxVolumes))
+                      }
+                      className="rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-[#00e054] hover:text-[#00e054] disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Plus className="h-3.5 w-3.5" />
                     </button>
@@ -399,25 +458,32 @@ export function LogModal({
                     <button
                       type="button"
                       aria-label="Retirer un chapitre"
+                      disabled={progressChapters <= 0}
                       onClick={() => setProgressChapters((v) => Math.max(0, v - 1))}
-                      className="rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-slate-500"
+                      className="rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Minus className="h-3.5 w-3.5" />
                     </button>
                     <input
                       type="number"
                       min={0}
-                      max={detailedMedia.chapters ?? 99999}
+                      max={maxChapters ?? 99999}
+                      disabled={maxChapters === 0}
                       value={progressChapters}
                       onChange={(e) =>
-                        setProgressChapters(Math.max(0, Number(e.target.value) || 0))
+                        setProgressChapters(
+                          clampProgress(Number(e.target.value) || 0, maxChapters)
+                        )
                       }
-                      className="w-16 rounded-md border border-slate-700 bg-[#1c2228] px-2 py-1 text-center text-sm font-semibold text-white focus:border-[#00e054] focus:outline-none"
+                      className="w-16 rounded-md border border-slate-700 bg-[#1c2228] px-2 py-1 text-center text-sm font-semibold text-white focus:border-[#00e054] focus:outline-none disabled:opacity-50"
                     />
                     <button
                       type="button"
                       aria-label="Ajouter un chapitre"
-                      onClick={() => setProgressChapters((v) => v + 1)}
+                      disabled={maxChapters !== null && progressChapters >= maxChapters}
+                      onClick={() =>
+                        setProgressChapters((v) => clampProgress(v + 1, maxChapters))
+                      }
                       className="rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-[#00e054] hover:text-[#00e054]"
                     >
                       <Plus className="h-3.5 w-3.5" />

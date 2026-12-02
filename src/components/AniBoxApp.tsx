@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
+  ArrowUpRight,
   Bookmark,
   BookOpen,
   Calendar,
-  Cloud,
   Compass,
   Film,
   ListChecks,
@@ -14,7 +15,9 @@ import {
   LogOut,
   Plus,
   Search,
+  Shield,
   Sparkles,
+  User,
   X,
 } from "lucide-react";
 import type { EntryStatus, MediaItem, MediaType, UserEntry } from "@/lib/types";
@@ -99,9 +102,12 @@ export function AniBoxApp() {
   const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
 
   const supabaseReady = isSupabaseConfigured();
-  const [authUser, setAuthUser] = useState<{ id: string; email: string } | null>(
-    null
-  );
+  const [authUser, setAuthUser] = useState<{
+    id: string;
+    email: string;
+    username: string | null;
+    role: string;
+  } | null>(null);
   const [authChecked, setAuthChecked] = useState(!supabaseReady);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
@@ -242,9 +248,39 @@ export function AniBoxApp() {
     const supabase = createSupabaseBrowserClient();
     if (!supabase) return;
 
+    const loadProfileForUser = async (user: {
+      id: string;
+      email?: string;
+      user_metadata?: { username?: string };
+    }) => {
+      const fallbackUsername =
+        user.user_metadata?.username || user.email?.split("@")[0] || null;
+      setAuthUser({
+        id: user.id,
+        email: user.email ?? "",
+        username: fallbackUsername,
+        role: "user",
+      });
+
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("username, role")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      if (profile) {
+        setAuthUser({
+          id: user.id,
+          email: user.email ?? "",
+          username: profile.username || fallbackUsername,
+          role: profile.role || "user",
+        });
+      }
+    };
+
     supabase.auth.getUser().then(({ data }) => {
       if (data.user) {
-        setAuthUser({ id: data.user.id, email: data.user.email ?? "" });
+        void loadProfileForUser(data.user);
         if (syncedUserIdRef.current !== data.user.id) {
           syncedUserIdRef.current = data.user.id;
           void loadCloudEntries(data.user.id);
@@ -257,7 +293,7 @@ export function AniBoxApp() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       if (session?.user) {
-        setAuthUser({ id: session.user.id, email: session.user.email ?? "" });
+        void loadProfileForUser(session.user);
         if (syncedUserIdRef.current !== session.user.id) {
           syncedUserIdRef.current = session.user.id;
           void loadCloudEntries(session.user.id);
@@ -559,17 +595,6 @@ export function AniBoxApp() {
                 AniBox
               </span>
             </button>
-
-            <span className="hidden rounded-full border border-slate-700 bg-slate-800/70 px-2 py-0.5 text-[10px] font-medium text-slate-400 sm:inline-flex sm:items-center sm:gap-1">
-              {authUser ? (
-                <>
-                  <Cloud className="h-3 w-3 text-[#00e054]" />
-                  Supabase
-                </>
-              ) : (
-                "Mode local"
-              )}
-            </span>
           </div>
 
           {/* Navigation tabs */}
@@ -633,16 +658,34 @@ export function AniBoxApp() {
 
             {authUser ? (
               <div className="flex items-center gap-2">
-                <span className="hidden max-w-[140px] truncate text-xs text-slate-300 sm:inline">
-                  {authUser.email}
-                </span>
+                {authUser.username && (
+                  <Link
+                    href={`/u/${encodeURIComponent(authUser.username)}`}
+                    className="hidden items-center gap-1.5 rounded-lg border border-slate-800 bg-[#1c2228] px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:text-white sm:inline-flex"
+                    title="Voir mon profil public"
+                  >
+                    <User className="h-3.5 w-3.5 text-[#00e054]" />
+                    <span className="max-w-[120px] truncate">
+                      @{authUser.username}
+                    </span>
+                  </Link>
+                )}
+                {authUser.role === "admin" && (
+                  <Link
+                    href="/admin"
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-[#00e054] transition hover:bg-emerald-500/20"
+                  >
+                    <Shield className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Admin</span>
+                  </Link>
+                )}
                 <button
                   type="button"
                   onClick={handleSignOut}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#1c2228] px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-rose-500/60 hover:text-white"
                 >
                   <LogOut className="h-3.5 w-3.5" />
-                  Déconnexion
+                  <span className="hidden sm:inline">Déconnexion</span>
                 </button>
               </div>
             ) : (
@@ -752,9 +795,6 @@ export function AniBoxApp() {
                   ? `Résultats pour « ${debouncedQuery} »`
                   : "Tendances du moment"}
               </h2>
-              <span className="text-[11px] text-slate-500">
-                Source : AniList API (cache serveur)
-              </span>
             </div>
 
             {error && (
@@ -851,15 +891,26 @@ export function AniBoxApp() {
                         <h3 className="line-clamp-2 text-xs font-semibold text-slate-100 group-hover:text-white">
                           {item.titleDisplay}
                         </h3>
-                        <p className="mt-1 text-[11px] text-slate-500">
-                          {item.seasonYear ?? "—"}
-                          {item.type === "ANIME" && item.episodes
-                            ? ` • ${item.episodes} ép.`
-                            : ""}
-                          {item.type === "MANGA" && item.volumes
-                            ? ` • ${item.volumes} tomes`
-                            : ""}
-                        </p>
+                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                          <p className="truncate">
+                            {item.seasonYear ?? "—"}
+                            {item.type === "ANIME" && item.episodes
+                              ? ` • ${item.episodes} ép.`
+                              : ""}
+                            {item.type === "MANGA" && item.volumes
+                              ? ` • ${item.volumes} tomes`
+                              : ""}
+                          </p>
+                          <Link
+                            href={`/media/${item.id}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-medium text-slate-400 transition hover:text-[#00e054]"
+                            title={`Voir la fiche de ${item.titleDisplay}`}
+                          >
+                            Fiche
+                            <ArrowUpRight className="h-3 w-3" />
+                          </Link>
+                        </div>
                       </div>
                     </article>
                   );

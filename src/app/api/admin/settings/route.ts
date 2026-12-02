@@ -3,10 +3,14 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth-admin";
 
+const SETTINGS_COLUMNS =
+  "id, site_name, banner_enabled, banner_text, banner_image_url, banner_layout, banner_cta_label, banner_cta_url, updated_at";
+
 const settingsPatchSchema = z.object({
   site_name: z.string().trim().min(1, "Nom requis").max(80),
   banner_enabled: z.boolean(),
   banner_text: z.string().trim().max(280),
+  banner_layout: z.enum(["compact", "hero"]).default("compact"),
   banner_image_url: z
     .string()
     .trim()
@@ -25,6 +29,28 @@ const settingsPatchSchema = z.object({
       },
       { message: "URL d'image HTTPS invalide." }
     ),
+  banner_cta_label: z.string().trim().max(60).nullable().optional(),
+  banner_cta_url: z
+    .string()
+    .trim()
+    .max(500)
+    .nullable()
+    .optional()
+    .refine(
+      (val) => {
+        if (!val) return true;
+        if (val.startsWith("/") && !val.startsWith("//") && !val.startsWith("/\\")) {
+          return true;
+        }
+        try {
+          const u = new URL(val);
+          return u.protocol === "https:";
+        } catch {
+          return false;
+        }
+      },
+      { message: "Lien CTA invalide (utilisez un chemin /... ou une URL https://)." }
+    ),
 });
 
 export async function GET() {
@@ -35,7 +61,7 @@ export async function GET() {
 
   const { data, error } = await auth.session.supabase
     .from("site_settings")
-    .select("id, site_name, banner_enabled, banner_text, banner_image_url, updated_at")
+    .select(SETTINGS_COLUMNS)
     .eq("id", 1)
     .maybeSingle();
 
@@ -50,6 +76,9 @@ export async function GET() {
       banner_enabled: false,
       banner_text: "",
       banner_image_url: null,
+      banner_layout: "compact",
+      banner_cta_label: null,
+      banner_cta_url: null,
       updated_at: null,
     },
   });
@@ -84,12 +113,15 @@ export async function PATCH(request: Request) {
         site_name: parsed.data.site_name,
         banner_enabled: parsed.data.banner_enabled,
         banner_text: parsed.data.banner_text,
+        banner_layout: parsed.data.banner_layout,
         banner_image_url: parsed.data.banner_image_url || null,
+        banner_cta_label: parsed.data.banner_cta_label || null,
+        banner_cta_url: parsed.data.banner_cta_url || null,
         updated_at: new Date().toISOString(),
       },
       { onConflict: "id" }
     )
-    .select("id, site_name, banner_enabled, banner_text, banner_image_url, updated_at")
+    .select(SETTINGS_COLUMNS)
     .single();
 
   if (error) {

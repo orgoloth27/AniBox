@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, Lock, Mail, User, X, Database } from "lucide-react";
+import { ArrowLeft, Database, Loader2, Lock, Mail, User, X } from "lucide-react";
 import {
   createSupabaseBrowserClient,
   isSupabaseConfigured,
@@ -14,7 +14,7 @@ interface AuthModalProps {
 
 export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
   const configured = isSupabaseConfigured();
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [mode, setMode] = useState<"signin" | "signup" | "forgot">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [username, setUsername] = useState("");
@@ -43,7 +43,18 @@ export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
 
     setLoading(true);
     try {
-      if (mode === "signin") {
+      if (mode === "forgot") {
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+          email.trim(),
+          {
+            redirectTo: `${window.location.origin}/auth/callback?next=/auth/reset-password`,
+          }
+        );
+        if (resetError) throw resetError;
+        setInfo(
+          "Si un compte correspond à cet email, un lien de réinitialisation vient d'être envoyé."
+        );
+      } else if (mode === "signin") {
         const { error: signInError } = await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
@@ -65,7 +76,6 @@ export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
         if (signUpError) throw signUpError;
 
         if (data.session) {
-          // Send welcome email via Resend (non-blocking)
           void fetch("/api/auth/welcome", { method: "POST" }).catch(() => {});
           onAuthSuccess();
           onClose();
@@ -84,6 +94,20 @@ export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
     }
   };
 
+  const title = !configured
+    ? "Activer la synchro Supabase"
+    : mode === "signin"
+      ? "Connexion à AniBox"
+      : mode === "signup"
+        ? "Créer un compte AniBox"
+        : "Réinitialiser le mot de passe";
+
+  const subtitle = !configured
+    ? "Ton app fonctionne déjà en mode local. Ajoute tes clés pour activer le cloud."
+    : mode === "forgot"
+      ? "Entre ton adresse email pour recevoir un lien de réinitialisation."
+      : "Synchronise tes animés, mangas et notes sur tous tes appareils.";
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
@@ -98,17 +122,9 @@ export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
         <div className="mb-5 flex items-center justify-between">
           <div>
             <h2 id="auth-modal-title" className="text-lg font-bold text-white">
-              {configured
-                ? mode === "signin"
-                  ? "Connexion à AniBox"
-                  : "Créer un compte AniBox"
-                : "Activer la synchro Supabase"}
+              {title}
             </h2>
-            <p className="mt-0.5 text-xs text-slate-400">
-              {configured
-                ? "Synchronise tes animés, mangas et notes sur tous tes appareils."
-                : "Ton app fonctionne déjà en mode local. Ajoute tes clés pour activer le cloud."}
-            </p>
+            <p className="mt-0.5 text-xs text-slate-400">{subtitle}</p>
           </div>
           <button
             type="button"
@@ -122,7 +138,7 @@ export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
 
         {!configured ? (
           <div className="space-y-4">
-            <div className="rounded-xl border border-slate-700/80 bg-[#14181c] p-4 text-xs text-slate-300 space-y-2.5">
+            <div className="space-y-2.5 rounded-xl border border-slate-700/80 bg-[#14181c] p-4 text-xs text-slate-300">
               <div className="flex items-center gap-2 font-semibold text-[#00e054]">
                 <Database className="h-4 w-4" />
                 Configuration en 3 étapes
@@ -135,15 +151,13 @@ export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
                   <code className="text-slate-200">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>.
                 </li>
                 <li>
-                  Exécute{" "}
-                  <code className="text-slate-200">
-                    supabase/migrations/001_initial_schema.sql
-                  </code>{" "}
-                  dans le SQL Editor de Supabase (crée les tables + RLS).
+                  Exécute les migrations dans{" "}
+                  <code className="text-slate-200">supabase/migrations/</code> dans
+                  le SQL Editor de Supabase.
                 </li>
                 <li>
                   Redémarre <code className="text-slate-200">npm run dev</code> :
-                  le formulaire de connexion/inscription s&apos;active automatiquement.
+                  le formulaire de connexion s&apos;active automatiquement.
                 </li>
               </ol>
             </div>
@@ -157,8 +171,40 @@ export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
           </div>
         ) : (
           <>
-            {/* Mode Switcher */}
-            <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl border border-slate-800 bg-[#14181c] p-1">
+            {mode !== "forgot" ? (
+              <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl border border-slate-800 bg-[#14181c] p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("signin");
+                    setError(null);
+                    setInfo(null);
+                  }}
+                  className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+                    mode === "signin"
+                      ? "bg-[#2c3440] text-white"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Connexion
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("signup");
+                    setError(null);
+                    setInfo(null);
+                  }}
+                  className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+                    mode === "signup"
+                      ? "bg-[#2c3440] text-white"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Inscription
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
                 onClick={() => {
@@ -166,30 +212,12 @@ export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
                   setError(null);
                   setInfo(null);
                 }}
-                className={`rounded-lg py-1.5 text-xs font-semibold transition ${
-                  mode === "signin"
-                    ? "bg-[#2c3440] text-white"
-                    : "text-slate-400 hover:text-white"
-                }`}
+                className="mb-4 inline-flex items-center gap-1.5 text-xs text-slate-400 transition hover:text-white"
               >
-                Connexion
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Retour à la connexion
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("signup");
-                  setError(null);
-                  setInfo(null);
-                }}
-                className={`rounded-lg py-1.5 text-xs font-semibold transition ${
-                  mode === "signup"
-                    ? "bg-[#2c3440] text-white"
-                    : "text-slate-400 hover:text-white"
-                }`}
-              >
-                Inscription
-              </button>
-            </div>
+            )}
 
             {error && (
               <div className="mb-4 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
@@ -248,27 +276,44 @@ export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
                 </div>
               </div>
 
-              <div>
-                <label
-                  htmlFor="auth-password"
-                  className="mb-1.5 block text-xs font-medium text-slate-300"
-                >
-                  Mot de passe
-                </label>
-                <div className="relative">
-                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                  <input
-                    id="auth-password"
-                    type="password"
-                    required
-                    minLength={6}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="6 caractères minimum"
-                    className="w-full rounded-lg border border-slate-700 bg-[#14181c] py-2 pl-9 pr-3 text-sm text-white placeholder-slate-500 focus:border-[#00e054] focus:outline-none"
-                  />
+              {mode !== "forgot" && (
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <label
+                      htmlFor="auth-password"
+                      className="block text-xs font-medium text-slate-300"
+                    >
+                      Mot de passe
+                    </label>
+                    {mode === "signin" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMode("forgot");
+                          setError(null);
+                          setInfo(null);
+                        }}
+                        className="text-[11px] text-slate-400 transition hover:text-[#00e054]"
+                      >
+                        Mot de passe oublié ?
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                    <input
+                      id="auth-password"
+                      type="password"
+                      required
+                      minLength={6}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="6 caractères minimum"
+                      className="w-full rounded-lg border border-slate-700 bg-[#14181c] py-2 pl-9 pr-3 text-sm text-white placeholder-slate-500 focus:border-[#00e054] focus:outline-none"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
               <button
                 type="submit"
@@ -276,7 +321,11 @@ export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#00e054] py-2.5 text-xs font-bold text-[#14181c] transition hover:bg-[#19f06a] disabled:opacity-60"
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                {mode === "signin" ? "Se connecter" : "Créer mon compte"}
+                {mode === "signin"
+                  ? "Se connecter"
+                  : mode === "signup"
+                    ? "Créer mon compte"
+                    : "Envoyer le lien de réinitialisation"}
               </button>
             </form>
           </>

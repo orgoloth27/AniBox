@@ -70,6 +70,9 @@ interface SiteSettingsData {
   banner_enabled: boolean;
   banner_text: string;
   banner_image_url: string | null;
+  banner_layout: "compact" | "hero";
+  banner_cta_label: string | null;
+  banner_cta_url: string | null;
   updated_at: string | null;
 }
 
@@ -145,6 +148,9 @@ export function AdminDashboard({
     banner_enabled: false,
     banner_text: "",
     banner_image_url: null,
+    banner_layout: "compact",
+    banner_cta_label: null,
+    banner_cta_url: null,
     updated_at: null,
   });
   const [savingSettings, setSavingSettings] = useState(false);
@@ -273,7 +279,10 @@ export function AdminDashboard({
           site_name: settings.site_name,
           banner_enabled: settings.banner_enabled,
           banner_text: settings.banner_text,
+          banner_layout: settings.banner_layout,
           banner_image_url: settings.banner_image_url,
+          banner_cta_label: settings.banner_cta_label,
+          banner_cta_url: settings.banner_cta_url,
         }),
       });
       const data = await res.json();
@@ -631,6 +640,75 @@ export function AdminDashboard({
                 />
               </div>
 
+              {/* Banner layout + optional CTA */}
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div className="space-y-1.5">
+                  <Label>Format d&apos;affichage</Label>
+                  <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-slate-800 bg-[#14181c] p-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettings((s) => ({ ...s, banner_layout: "compact" }))
+                      }
+                      className={`rounded-md py-1.5 text-xs font-medium transition ${
+                        settings.banner_layout === "compact"
+                          ? "bg-[#2c3440] text-white"
+                          : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      Bandeau compact
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettings((s) => ({ ...s, banner_layout: "hero" }))
+                      }
+                      className={`rounded-md py-1.5 text-xs font-medium transition ${
+                        settings.banner_layout === "hero"
+                          ? "bg-[#2c3440] text-white"
+                          : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      Bannière visuelle
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="banner-cta-label">
+                    Bouton CTA <span className="text-slate-500">(optionnel)</span>
+                  </Label>
+                  <Input
+                    id="banner-cta-label"
+                    placeholder="Ex. Nous contacter"
+                    value={settings.banner_cta_label ?? ""}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        banner_cta_label: e.target.value || null,
+                      }))
+                    }
+                    maxLength={60}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="banner-cta-url">
+                    Lien du bouton <span className="text-slate-500">(/... ou https://)</span>
+                  </Label>
+                  <Input
+                    id="banner-cta-url"
+                    placeholder="Ex. /contact"
+                    value={settings.banner_cta_url ?? ""}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        banner_cta_url: e.target.value || null,
+                      }))
+                    }
+                    maxLength={500}
+                  />
+                </div>
+              </div>
+
               {/* Drag & drop upload zone */}
               <div className="space-y-2">
                 <Label>Visuel / icône de bannière (Supabase Storage)</Label>
@@ -723,9 +801,47 @@ export function AdminDashboard({
               {/* Live Preview */}
               <div className="space-y-1.5">
                 <Label>Aperçu en direct</Label>
-                <div className="rounded-lg border border-emerald-500/25 bg-gradient-to-r from-emerald-500/15 via-[#1b2228] to-sky-500/15 px-4 py-2.5 text-sm">
-                  {settings.banner_enabled ? (
-                    <div className="flex items-center justify-center gap-3">
+                {!settings.banner_enabled ? (
+                  <div className="rounded-lg border border-slate-800 bg-[#14181c] px-4 py-3 text-center text-xs text-slate-500">
+                    Bannière désactivée — non visible sur le site public.
+                  </div>
+                ) : settings.banner_layout === "hero" ? (
+                  <div className="relative overflow-hidden rounded-lg border border-emerald-500/25 bg-[#141a20] px-5 py-5">
+                    {settings.banner_image_url && (
+                      <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={settings.banner_image_url}
+                          alt=""
+                          className="absolute inset-0 h-full w-full object-cover opacity-35"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-r from-[#0e1318]/95 via-[#0e1318]/75 to-[#0e1318]/85" />
+                      </>
+                    )}
+                    <div className="relative flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#00e054]/15 text-[#00e054]">
+                          <Megaphone className="h-4 w-4" />
+                        </span>
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-widest text-[#00e054]">
+                            Annonce
+                          </p>
+                          <p className="text-sm font-semibold text-white">
+                            {settings.banner_text || "(Ajoute un texte de bannière)"}
+                          </p>
+                        </div>
+                      </div>
+                      {settings.banner_cta_label && settings.banner_cta_url && (
+                        <span className="rounded-full bg-[#00e054] px-3 py-1 text-xs font-semibold text-[#0b1015]">
+                          {settings.banner_cta_label} →
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-lg border border-emerald-500/25 bg-gradient-to-r from-emerald-500/15 via-[#1b2228] to-sky-500/15 px-4 py-2.5 text-sm">
+                    <div className="flex flex-wrap items-center justify-center gap-3">
                       {settings.banner_image_url ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
@@ -739,13 +855,14 @@ export function AdminDashboard({
                       <span className="font-medium text-slate-100">
                         {settings.banner_text || "(Ajoute un texte de bannière)"}
                       </span>
+                      {settings.banner_cta_label && settings.banner_cta_url && (
+                        <span className="rounded-full bg-[#00e054] px-3 py-0.5 text-xs font-semibold text-[#0b1015]">
+                          {settings.banner_cta_label} →
+                        </span>
+                      )}
                     </div>
-                  ) : (
-                    <p className="text-center text-xs text-slate-500">
-                      Bannière désactivée — non visible sur le site public.
-                    </p>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-end">
