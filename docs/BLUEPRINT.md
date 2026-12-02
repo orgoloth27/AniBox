@@ -89,3 +89,20 @@ Toutes ces briques sont isolées pour être copiées directement dans un futur s
    - Contre-vérification technique indépendante (RLS, secrets, routes admin).
    - Test utilisateur en aveugle dans un navigateur sur l'URL de production (0 erreur console, 0 4xx/5xx, responsive).
 7. **Livraison & Remise des clés** : courte démo de 15 min du `/admin` au client + remise du coffre d'identifiants + proposition du forfait maintenance optionnel.
+
+
+---
+
+## 8. Pipelines & Scripts d'automatisation
+
+- **CI GitHub Actions** (`.github/workflows/ci.yml`) : sur chaque push ou PR vers `main`, exécute automatiquement `npm run typecheck`, `npm run lint`, `npm run check:security` et `npm run build`.
+- **Audit pré-déploiement** (`scripts/agency-check.mjs`) :
+  - `npm run check:security` : vérifie qu'aucun secret (`SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`) n'est exposé en `NEXT_PUBLIC_` ou importé dans un composant `'use client'`, et contrôle la présence des gardes `server-only`.
+  - `npm run check:env` : vérifie `.env.local` + ping HTTP vers Supabase (`site_settings`).
+  - `npm run check:all` : chaîne complète `typecheck` + `lint` + `check:security` + `build`.
+- **Bootstrap d'un nouveau site client** (`scripts/new-client.ps1`) :
+  ```powershell
+  .\scripts\new-client.ps1 -ClientSlug "boulangerie-dupont" -SiteName "Boulangerie Dupont"
+  ```
+  Crée le dépôt privé client depuis le template `orgoloth27/agency-starter`, clone le projet, génère `.env.local`, installe les dépendances et lance `npm run check:all`.
+- **Anti-pause Supabase Free** (`vercel.json` + `/api/health`) : un schedule Vercel appelle `GET /api/health` tous les 3 jours pour éviter la mise en pause automatique après 7 jours d'inactivité.

@@ -6,7 +6,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "check:security": "node scripts/agency-check.mjs --security-only",
+    "check:env": "node scripts/agency-check.mjs",
+    "check:all": "npm run typecheck && npm run lint && npm run check:security && npm run build"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
