@@ -945,13 +945,14 @@ export function AniBoxApp() {
                   {isActive && (
                     <motion.span
                       layoutId="anibox-nav-pill"
+                      style={{ borderRadius: 8 }}
                       transition={{
                         type: "spring",
-                        stiffness: 420,
-                        damping: 34,
-                        mass: 0.8,
+                        stiffness: 500,
+                        damping: 38,
+                        mass: 0.7,
                       }}
-                      className="absolute inset-0 rounded-lg bg-[#2c3440]"
+                      className="absolute inset-0 bg-[#2c3440]"
                     />
                   )}
                   <span className="relative z-10 inline-flex items-center gap-1.5">
@@ -1109,22 +1110,23 @@ export function AniBoxApp() {
                     setMediaFilter(opt.value);
                     setExploreFormat("ALL");
                   }}
-                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition-colors ${
+                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                     active
-                      ? "font-bold text-[#14181c]"
-                      : "font-medium text-slate-400 hover:text-white"
+                      ? "text-[#14181c]"
+                      : "text-slate-400 hover:text-white"
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="anibox-media-filter-pill"
+                      style={{ borderRadius: 8 }}
                       transition={{
                         type: "spring",
-                        stiffness: 440,
-                        damping: 34,
-                        mass: 0.8,
+                        stiffness: 500,
+                        damping: 38,
+                        mass: 0.7,
                       }}
-                      className="absolute inset-0 rounded-lg bg-[#00e054]"
+                      className="absolute inset-0 bg-[#00e054]"
                     />
                   )}
                   <span className="relative z-10 inline-flex items-center gap-1.5">
