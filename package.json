@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "check:security": "node scripts/agency-check.mjs --security-only",
     "check:env": "node scripts/agency-check.mjs",
     "check:all": "npm run typecheck && npm run lint && npm run check:security && npm run build"
