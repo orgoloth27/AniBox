@@ -33,6 +33,53 @@ type MainTab = "explore" | "list" | "diary";
 type MediaFilter = "ALL" | MediaType;
 type StatusFilter = "ALL" | EntryStatus;
 
+const EXPLORE_GENRES = [
+  "Action",
+  "Adventure",
+  "Comedy",
+  "Drama",
+  "Fantasy",
+  "Horror",
+  "Mystery",
+  "Psychological",
+  "Romance",
+  "Sci-Fi",
+  "Slice of Life",
+  "Sports",
+  "Supernatural",
+  "Thriller",
+] as const;
+
+const EXPLORE_YEARS = Array.from({ length: 42 }, (_, i) => 2026 - i);
+
+const EXPLORE_STATUSES = [
+  { value: "ALL", label: "Tous les statuts" },
+  { value: "RELEASING", label: "En cours" },
+  { value: "FINISHED", label: "Terminé" },
+  { value: "NOT_YET_RELEASED", label: "À venir" },
+  { value: "HIATUS", label: "En pause" },
+] as const;
+
+const EXPLORE_FORMATS = [
+  { value: "ALL", label: "Tous les formats", scope: "ALL" },
+  { value: "TV", label: "Série TV", scope: "ANIME" },
+  { value: "MOVIE", label: "Film", scope: "ANIME" },
+  { value: "OVA", label: "OVA", scope: "ANIME" },
+  { value: "ONA", label: "ONA", scope: "ANIME" },
+  { value: "SPECIAL", label: "Spécial", scope: "ANIME" },
+  { value: "MANGA", label: "Manga", scope: "MANGA" },
+  { value: "NOVEL", label: "Light Novel", scope: "MANGA" },
+  { value: "ONE_SHOT", label: "One-shot", scope: "MANGA" },
+] as const;
+
+const EXPLORE_SORTS = [
+  { value: "", label: "Tri par défaut" },
+  { value: "TRENDING_DESC", label: "Tendances" },
+  { value: "POPULARITY_DESC", label: "Plus populaires" },
+  { value: "SCORE_DESC", label: "Mieux notés" },
+  { value: "START_DATE_DESC", label: "Plus récents" },
+] as const;
+
 const STORAGE_KEY = "anibox_entries_v1";
 
 const STATUS_LABELS: Record<EntryStatus, string> = {
@@ -92,10 +139,20 @@ export function AniBoxApp() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [exploreStatus, setExploreStatus] = useState("ALL");
+  const [exploreFormat, setExploreFormat] = useState("ALL");
+  const [exploreGenre, setExploreGenre] = useState("ALL");
+  const [exploreYear, setExploreYear] = useState("ALL");
+  const [exploreSort, setExploreSort] = useState("");
 
   const [results, setResults] = useState<MediaItem[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasNextPage, setHasNextPage] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const loadingMoreRef = useRef(false);
 
   const [entries, setEntries] = useState<Record<number, UserEntry>>({});
   const [hydrated, setHydrated] = useState(false);
@@ -407,7 +464,32 @@ export function AniBoxApp() {
     return () => clearTimeout(t);
   }, [query]);
 
-  // Fetch AniList search/trending via our cached server route
+  const buildSearchParams = useCallback(
+    (targetPage: number) => {
+      const params = new URLSearchParams({
+        type: mediaFilter,
+        page: String(targetPage),
+      });
+      if (debouncedQuery) params.set("q", debouncedQuery);
+      if (exploreStatus !== "ALL") params.set("status", exploreStatus);
+      if (exploreFormat !== "ALL") params.set("format", exploreFormat);
+      if (exploreGenre !== "ALL") params.set("genre", exploreGenre);
+      if (exploreYear !== "ALL") params.set("year", exploreYear);
+      if (exploreSort) params.set("sort", exploreSort);
+      return params;
+    },
+    [
+      mediaFilter,
+      debouncedQuery,
+      exploreStatus,
+      exploreFormat,
+      exploreGenre,
+      exploreYear,
+      exploreSort,
+    ]
+  );
+
+  // Fetch page 1 of AniList search/trending via our cached server route
   useEffect(() => {
     if (activeTab !== "explore") return;
     const controller = new AbortController();
@@ -415,9 +497,10 @@ export function AniBoxApp() {
     async function load() {
       setLoading(true);
       setError(null);
+      setPage(1);
+      setHasNextPage(false);
       try {
-        const params = new URLSearchParams({ type: mediaFilter });
-        if (debouncedQuery) params.set("q", debouncedQuery);
+        const params = buildSearchParams(1);
         const res = await fetch(`/api/media/search?${params.toString()}`, {
           signal: controller.signal,
         });
@@ -427,6 +510,7 @@ export function AniBoxApp() {
         }
         if (!controller.signal.aborted) {
           setResults(data.items ?? []);
+          setHasNextPage(Boolean(data.hasNextPage));
         }
       } catch (err) {
         if (controller.signal.aborted) return;
@@ -444,7 +528,57 @@ export function AniBoxApp() {
     return () => {
       controller.abort();
     };
-  }, [activeTab, debouncedQuery, mediaFilter]);
+  }, [activeTab, buildSearchParams]);
+
+  const loadMoreResults = useCallback(async () => {
+    if (loadingMoreRef.current || loading || !hasNextPage) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    const nextPage = page + 1;
+
+    try {
+      const params = buildSearchParams(nextPage);
+      const res = await fetch(`/api/media/search?${params.toString()}`);
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Erreur lors du chargement.");
+      }
+      const nextItems = (data.items ?? []) as MediaItem[];
+      setResults((prev) => {
+        const seen = new Set(prev.map((m) => m.id));
+        const unique = nextItems.filter((m) => !seen.has(m.id));
+        return [...prev, ...unique];
+      });
+      setPage(nextPage);
+      setHasNextPage(Boolean(data.hasNextPage));
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Impossible de charger la suite."
+      );
+      setHasNextPage(false);
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [buildSearchParams, hasNextPage, loading, page]);
+
+  // Infinite scroll trigger using IntersectionObserver
+  useEffect(() => {
+    if (activeTab !== "explore" || !hasNextPage || loading) return;
+    const node = loadMoreRef.current;
+    if (!node) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          void loadMoreResults();
+        }
+      },
+      { rootMargin: "320px" }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [activeTab, hasNextPage, loading, loadMoreResults]);
 
   const handleSaveEntry = (entry: UserEntry) => {
     setEntries((prev) => ({ ...prev, [entry.anilistId]: entry }));
@@ -771,7 +905,10 @@ export function AniBoxApp() {
                 <button
                   key={opt.value}
                   type="button"
-                  onClick={() => setMediaFilter(opt.value)}
+                  onClick={() => {
+                    setMediaFilter(opt.value);
+                    setExploreFormat("ALL");
+                  }}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                     active
                       ? "bg-[#00e054] text-[#14181c] font-bold"
@@ -789,11 +926,113 @@ export function AniBoxApp() {
         {/* EXPLORE TAB */}
         {activeTab === "explore" && (
           <section>
+            {/* Advanced Filters Bar */}
+            <div className="mb-5 flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filtrer par statut de diffusion"
+                value={exploreStatus}
+                onChange={(e) => setExploreStatus(e.target.value)}
+                className="rounded-lg border border-slate-700/80 bg-[#1c2228] px-3 py-1.5 text-xs text-slate-200 focus:border-[#00e054] focus:outline-none"
+              >
+                {EXPLORE_STATUSES.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filtrer par format"
+                value={exploreFormat}
+                onChange={(e) => setExploreFormat(e.target.value)}
+                className="rounded-lg border border-slate-700/80 bg-[#1c2228] px-3 py-1.5 text-xs text-slate-200 focus:border-[#00e054] focus:outline-none"
+              >
+                {EXPLORE_FORMATS.filter(
+                  (f) =>
+                    f.scope === "ALL" ||
+                    mediaFilter === "ALL" ||
+                    f.scope === mediaFilter
+                ).map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filtrer par genre"
+                value={exploreGenre}
+                onChange={(e) => setExploreGenre(e.target.value)}
+                className="rounded-lg border border-slate-700/80 bg-[#1c2228] px-3 py-1.5 text-xs text-slate-200 focus:border-[#00e054] focus:outline-none"
+              >
+                <option value="ALL">Tous les genres</option>
+                {EXPLORE_GENRES.map((genre) => (
+                  <option key={genre} value={genre}>
+                    {genre}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filtrer par année"
+                value={exploreYear}
+                onChange={(e) => setExploreYear(e.target.value)}
+                className="rounded-lg border border-slate-700/80 bg-[#1c2228] px-3 py-1.5 text-xs text-slate-200 focus:border-[#00e054] focus:outline-none"
+              >
+                <option value="ALL">Toutes les années</option>
+                {EXPLORE_YEARS.map((y) => (
+                  <option key={y} value={String(y)}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Trier les résultats"
+                value={exploreSort}
+                onChange={(e) => setExploreSort(e.target.value)}
+                className="rounded-lg border border-slate-700/80 bg-[#1c2228] px-3 py-1.5 text-xs text-slate-200 focus:border-[#00e054] focus:outline-none"
+              >
+                {EXPLORE_SORTS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              {(exploreStatus !== "ALL" ||
+                exploreFormat !== "ALL" ||
+                exploreGenre !== "ALL" ||
+                exploreYear !== "ALL" ||
+                exploreSort !== "") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExploreStatus("ALL");
+                    setExploreFormat("ALL");
+                    setExploreGenre("ALL");
+                    setExploreYear("ALL");
+                    setExploreSort("");
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-400 transition hover:border-slate-500 hover:text-white"
+                >
+                  <X className="h-3 w-3" />
+                  Réinitialiser
+                </button>
+              )}
+            </div>
+
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-xs font-semibold uppercase tracking-widest text-slate-400">
                 {debouncedQuery
                   ? `Résultats pour « ${debouncedQuery} »`
-                  : "Tendances du moment"}
+                  : exploreStatus !== "ALL" ||
+                      exploreFormat !== "ALL" ||
+                      exploreGenre !== "ALL" ||
+                      exploreYear !== "ALL" ||
+                      exploreSort !== ""
+                    ? `Catalogue filtré (${results.length}${hasNextPage ? "+" : ""})`
+                    : "Tendances du moment"}
               </h2>
             </div>
 
@@ -915,6 +1154,33 @@ export function AniBoxApp() {
                     </article>
                   );
                 })}
+              </div>
+            )}
+
+            {/* Infinite scroll sentinel & fallback button */}
+            {!loading && results.length > 0 && (
+              <div
+                ref={loadMoreRef}
+                className="mt-8 flex flex-col items-center justify-center py-4"
+              >
+                {loadingMore ? (
+                  <div className="inline-flex items-center gap-2 text-xs text-slate-400">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#00e054]" />
+                    Chargement de la suite...
+                  </div>
+                ) : hasNextPage ? (
+                  <button
+                    type="button"
+                    onClick={() => void loadMoreResults()}
+                    className="rounded-lg border border-slate-700 bg-[#1c2228] px-4 py-2 text-xs font-medium text-slate-300 transition hover:border-[#00e054] hover:text-white"
+                  >
+                    Charger plus de résultats
+                  </button>
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    Fin des résultats ({results.length} œuvres affichées)
+                  </p>
+                )}
               </div>
             )}
           </section>

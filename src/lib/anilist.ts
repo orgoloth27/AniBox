@@ -197,21 +197,67 @@ const MEDIA_FIELDS = `
   genres
 `;
 
+export interface SearchMediaResult {
+  items: MediaItem[];
+  hasNextPage: boolean;
+  page: number;
+}
+
 export async function searchMedia(params: {
   query?: string;
   type?: MediaType | "ALL";
+  format?: string;
+  status?: string;
+  genre?: string;
+  year?: number;
+  sort?: "TRENDING_DESC" | "POPULARITY_DESC" | "SCORE_DESC" | "START_DATE_DESC";
   page?: number;
   perPage?: number;
-}): Promise<MediaItem[]> {
+}): Promise<SearchMediaResult> {
   const q = params.query?.trim() ?? "";
   const type = params.type && params.type !== "ALL" ? params.type : undefined;
+  const format = params.format && params.format !== "ALL" ? params.format : undefined;
+  const status = params.status && params.status !== "ALL" ? params.status : undefined;
+  const genre = params.genre && params.genre !== "ALL" ? params.genre : undefined;
+  const year = params.year && Number.isInteger(params.year) ? params.year : undefined;
   const page = params.page ?? 1;
   const perPage = params.perPage ?? 20;
 
+  const sortOrder = params.sort
+    ? [params.sort]
+    : q
+      ? ["SEARCH_MATCH", "POPULARITY_DESC"]
+      : ["TRENDING_DESC", "POPULARITY_DESC"];
+
   const gql = `
-    query SearchMedia($search: String, $type: MediaType, $page: Int, $perPage: Int, $sort: [MediaSort]) {
+    query SearchMedia(
+      $search: String
+      $type: MediaType
+      $format: MediaFormat
+      $status: MediaStatus
+      $genre: String
+      $startDateGreater: FuzzyDateInt
+      $startDateLesser: FuzzyDateInt
+      $page: Int
+      $perPage: Int
+      $sort: [MediaSort]
+    ) {
       Page(page: $page, perPage: $perPage) {
-        media(search: $search, type: $type, sort: $sort, isAdult: false) {
+        pageInfo {
+          hasNextPage
+          currentPage
+        }
+        media(
+          search: $search
+          type: $type
+          format: $format
+          status: $status
+          genre: $genre
+          startDate_greater: $startDateGreater
+          startDate_lesser: $startDateLesser
+          sort: $sort
+          isAdult: false
+        ) {
           ${MEDIA_FIELDS}
         }
       }
@@ -221,19 +267,31 @@ export async function searchMedia(params: {
   const variables: Record<string, unknown> = {
     page,
     perPage,
-    sort: q ? ["SEARCH_MATCH", "POPULARITY_DESC"] : ["TRENDING_DESC", "POPULARITY_DESC"],
+    sort: sortOrder,
   };
   if (q) variables.search = q;
   if (type) variables.type = type;
+  if (format) variables.format = format;
+  if (status) variables.status = status;
+  if (genre) variables.genre = genre;
+  if (year) {
+    variables.startDateGreater = year * 10000;
+    variables.startDateLesser = (year + 1) * 10000;
+  }
 
-  const cacheKey = `search:${q.toLowerCase()}:${type ?? "ALL"}:${page}:${perPage}`;
-  const data = await queryAniList<{ Page: { media: AniListRawMedia[] } }>(
-    gql,
-    variables,
-    cacheKey
-  );
+  const cacheKey = `search:${q.toLowerCase()}:${type ?? "ALL"}:${format ?? "ALL"}:${status ?? "ALL"}:${genre ?? "ALL"}:${year ?? "ALL"}:${sortOrder.join(",")}:${page}:${perPage}`;
+  const data = await queryAniList<{
+    Page: {
+      pageInfo?: { hasNextPage?: boolean; currentPage?: number };
+      media: AniListRawMedia[];
+    };
+  }>(gql, variables, cacheKey);
 
-  return (data.Page?.media ?? []).map(normalizeMedia);
+  return {
+    items: (data.Page?.media ?? []).map(normalizeMedia),
+    hasNextPage: Boolean(data.Page?.pageInfo?.hasNextPage),
+    page: data.Page?.pageInfo?.currentPage ?? page,
+  };
 }
 
 export async function getMediaById(id: number): Promise<MediaItem | null> {
