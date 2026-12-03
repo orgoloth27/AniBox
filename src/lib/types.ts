@@ -27,6 +27,7 @@ export interface MediaItem {
   seasonYear: number | null;
   episodes: number | null;
   nextAiringEpisode?: number | null;
+  nextAiringAt?: number | null; // Unix timestamp in seconds
   chapters: number | null;
   volumes: number | null;
   averageScore: number | null;

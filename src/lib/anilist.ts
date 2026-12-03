@@ -1,9 +1,11 @@
 import type {
+  EntryStatus,
   MediaItem,
   MediaRelation,
   MediaType,
   RecommendationSeed,
   RecommendedMediaItem,
+  UserEntry,
 } from "./types";
 
 const ANILIST_ENDPOINT = "https://graphql.anilist.co";
@@ -53,7 +55,7 @@ interface AniListRawMedia {
   seasonYear?: number | null;
   startDate?: { year?: number | null } | null;
   episodes?: number | null;
-  nextAiringEpisode?: { episode?: number | null } | null;
+  nextAiringEpisode?: { episode?: number | null; airingAt?: number | null } | null;
   chapters?: number | null;
   volumes?: number | null;
   averageScore?: number | null;
@@ -117,6 +119,7 @@ function normalizeMedia(raw: AniListRawMedia): MediaItem {
     seasonYear: raw.seasonYear ?? raw.startDate?.year ?? null,
     episodes: raw.episodes ?? null,
     nextAiringEpisode: raw.nextAiringEpisode?.episode ?? null,
+    nextAiringAt: raw.nextAiringEpisode?.airingAt ?? null,
     chapters: raw.chapters ?? null,
     volumes: raw.volumes ?? null,
     averageScore: raw.averageScore ?? null,
@@ -196,6 +199,7 @@ const MEDIA_FIELDS = `
   episodes
   nextAiringEpisode {
     episode
+    airingAt
   }
   chapters
   volumes
@@ -473,4 +477,233 @@ export async function getRecommendationsForSeeds(params: {
       return (b.media.averageScore ?? 0) - (a.media.averageScore ?? 0);
     })
     .slice(0, limit);
+}
+
+export interface AiringScheduleInfo {
+  episode: number;
+  airingAt: number;
+}
+
+export async function getAiringScheduleForIds(
+  ids: number[]
+): Promise<Record<number, AiringScheduleInfo>> {
+  const uniqueIds = Array.from(
+    new Set(ids.filter((id) => Number.isInteger(id) && id > 0))
+  ).slice(0, 30);
+
+  if (uniqueIds.length === 0) return {};
+
+  const sortedKey = [...uniqueIds].sort((a, b) => a - b).join(",");
+  const cacheKey = `airing:${sortedKey}`;
+
+  const gql = `
+    query AiringSchedule($ids: [Int]) {
+      Page(page: 1, perPage: 30) {
+        media(id_in: $ids, type: ANIME, isAdult: false) {
+          id
+          nextAiringEpisode {
+            episode
+            airingAt
+          }
+        }
+      }
+    }
+  `;
+
+  const data = await queryAniList<{
+    Page: {
+      media: Array<{
+        id: number;
+        nextAiringEpisode?: {
+          episode?: number | null;
+          airingAt?: number | null;
+        } | null;
+      }>;
+    };
+  }>(gql, { ids: uniqueIds }, cacheKey);
+
+  const schedule: Record<number, AiringScheduleInfo> = {};
+  for (const m of data?.Page?.media ?? []) {
+    const ep = m.nextAiringEpisode?.episode;
+    const at = m.nextAiringEpisode?.airingAt;
+    if (typeof ep === "number" && typeof at === "number" && at > 0) {
+      schedule[m.id] = { episode: ep, airingAt: at };
+    }
+  }
+  return schedule;
+}
+
+interface AniListUserListRawEntry {
+  status: string;
+  score: number;
+  progress: number;
+  progressVolumes?: number | null;
+  notes?: string | null;
+  updatedAt?: number | null;
+  media: (AniListRawMedia & { isAdult?: boolean | null }) | null;
+}
+
+function mapAniListStatus(status: string): EntryStatus {
+  switch (status) {
+    case "COMPLETED":
+      return "COMPLETED";
+    case "CURRENT":
+    case "REPEATING":
+    case "PAUSED":
+      return "IN_PROGRESS";
+    case "DROPPED":
+      return "DROPPED";
+    case "PLANNING":
+    default:
+      return "WATCHLIST";
+  }
+}
+
+function mapAniListScoreToRating(score100: number): number | null {
+  if (!Number.isFinite(score100) || score100 <= 0) return null;
+  const clamped = Math.min(100, Math.max(0, score100));
+  const halfStar = Math.round((clamped / 20) * 2) / 2;
+  return Math.min(5, Math.max(0.5, halfStar));
+}
+
+export interface AniListImportCollection {
+  username: string;
+  animeCount: number;
+  mangaCount: number;
+  truncated: boolean;
+  entries: UserEntry[];
+}
+
+export async function fetchAniListUserCollection(
+  username: string
+): Promise<AniListImportCollection> {
+  const cleanUsername = username.trim();
+  const cacheKey = `import:anilist:${cleanUsername.toLowerCase()}`;
+
+  const gql = `
+    query UserImportCollection($userName: String!) {
+      anime: MediaListCollection(userName: $userName, type: ANIME) {
+        lists {
+          entries {
+            status
+            score(format: POINT_100)
+            progress
+            notes
+            updatedAt
+            media {
+              isAdult
+              ${MEDIA_FIELDS}
+            }
+          }
+        }
+      }
+      manga: MediaListCollection(userName: $userName, type: MANGA) {
+        lists {
+          entries {
+            status
+            score(format: POINT_100)
+            progress
+            progressVolumes
+            notes
+            updatedAt
+            media {
+              isAdult
+              ${MEDIA_FIELDS}
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  let data: {
+    anime?: { lists?: Array<{ entries?: AniListUserListRawEntry[] }> } | null;
+    manga?: { lists?: Array<{ entries?: AniListUserListRawEntry[] }> } | null;
+  } | null = null;
+
+  try {
+    data = await queryAniList<{
+      anime?: { lists?: Array<{ entries?: AniListUserListRawEntry[] }> } | null;
+      manga?: { lists?: Array<{ entries?: AniListUserListRawEntry[] }> } | null;
+    } | null>(gql, { userName: cleanUsername }, cacheKey);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message.toLowerCase() : "";
+    if (msg.includes("private") || msg.includes("not found") || msg.includes("user not found")) {
+      throw new Error(
+        `Profil AniList « ${cleanUsername} » introuvable ou privé.`
+      );
+    }
+    throw err;
+  }
+
+  if (!data || (!data.anime && !data.manga)) {
+    throw new Error(
+      `Profil AniList « ${cleanUsername} » introuvable ou privé.`
+    );
+  }
+
+  const deduped = new Map<number, UserEntry>();
+  const nowIso = new Date().toISOString();
+
+  const collectLists = (
+    lists: Array<{ entries?: AniListUserListRawEntry[] }> | undefined,
+    fallbackType: MediaType
+  ) => {
+    for (const list of lists ?? []) {
+      for (const raw of list.entries ?? []) {
+        if (!raw.media || raw.media.isAdult) continue;
+        const media = normalizeMedia(raw.media);
+        const mediaType = media.type || fallbackType;
+        const updatedIso =
+          raw.updatedAt && raw.updatedAt > 0
+            ? new Date(raw.updatedAt * 1000).toISOString()
+            : nowIso;
+        const progress = Math.max(0, Math.floor(raw.progress || 0));
+        const progressVolumes = Math.max(
+          0,
+          Math.floor(raw.progressVolumes || 0)
+        );
+
+        deduped.set(media.id, {
+          anilistId: media.id,
+          mediaType,
+          status: mapAniListStatus(raw.status),
+          progressEpisodes: mediaType === "ANIME" ? progress : 0,
+          progressChapters: mediaType === "MANGA" ? progress : 0,
+          progressVolumes: mediaType === "MANGA" ? progressVolumes : 0,
+          rating: mapAniListScoreToRating(raw.score),
+          review: raw.notes ? raw.notes.trim().slice(0, 2000) : "",
+          loggedAt: updatedIso,
+          updatedAt: updatedIso,
+          media,
+        });
+      }
+    }
+  };
+
+  collectLists(data.anime?.lists, "ANIME");
+  collectLists(data.manga?.lists, "MANGA");
+
+  const allEntries = Array.from(deduped.values()).sort(
+    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+  );
+
+  const MAX_IMPORT = 300;
+  const truncated = allEntries.length > MAX_IMPORT;
+  const entries = allEntries.slice(0, MAX_IMPORT);
+
+  let animeCount = 0;
+  let mangaCount = 0;
+  for (const e of entries) {
+    if (e.mediaType === "ANIME") animeCount += 1;
+    else mangaCount += 1;
+  }
+
+  return {
+    username: cleanUsername,
+    animeCount,
+    mangaCount,
+    truncated,
+    entries,
+  };
 }

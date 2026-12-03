@@ -8,7 +8,9 @@ import {
   Bookmark,
   BookOpen,
   Calendar,
+  Clock,
   Compass,
+  Download,
   Film,
   ListChecks,
   Loader2,
@@ -23,6 +25,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
 import type {
   EntryStatus,
   MediaItem,
@@ -35,9 +38,21 @@ import {
   createSupabaseBrowserClient,
   isSupabaseConfigured,
 } from "@/lib/supabase/client";
+import { AniListImportModal } from "./AniListImportModal";
 import { AuthModal } from "./AuthModal";
 import { LogModal } from "./LogModal";
 import { StarRatingDisplay } from "./StarRating";
+
+function formatAiringCountdown(airingAt: number, nowSec: number): string | null {
+  const diff = airingAt - nowSec;
+  if (diff <= 0) return null;
+  const days = Math.floor(diff / 86400);
+  const hours = Math.floor((diff % 86400) / 3600);
+  const minutes = Math.floor((diff % 3600) / 60);
+  if (days >= 1) return `${days}j ${hours}h`;
+  if (hours >= 1) return `${hours}h ${minutes}m`;
+  return "< 1h";
+}
 
 type MainTab = "explore" | "foryou" | "list" | "diary" | "members";
 
@@ -228,6 +243,126 @@ export function AniBoxApp({ bannerSlot }: { bannerSlot?: ReactNode } = {}) {
   useEffect(() => {
     entriesRef.current = entries;
   }, [entries]);
+
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [airingSchedule, setAiringSchedule] = useState<
+    Record<number, { episode: number; airingAt: number }>
+  >({});
+  const [nowSec, setNowSec] = useState<number>(0);
+  const airingSignatureRef = useRef<string>("");
+
+  // Client clock tick for airing countdowns (avoids SSR hydration mismatch)
+  useEffect(() => {
+    const updateClock = () => setNowSec(Math.floor(Date.now() / 1000));
+    const initTimer = setTimeout(updateClock, 0);
+    const interval = setInterval(updateClock, 60_000);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(interval);
+    };
+  }, []);
+
+  // Fetch upcoming episode countdowns for tracked anime when viewing "Ma Liste"
+  useEffect(() => {
+    if (activeTab !== "list") return;
+    const trackedAnimeIds = Object.values(entries)
+      .filter(
+        (e) =>
+          e.mediaType === "ANIME" &&
+          (e.status === "IN_PROGRESS" || e.status === "WATCHLIST")
+      )
+      .sort((a, b) => {
+        if (a.status !== b.status) {
+          return a.status === "IN_PROGRESS" ? -1 : 1;
+        }
+        return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+      })
+      .slice(0, 30)
+      .map((e) => e.anilistId);
+
+    if (trackedAnimeIds.length === 0) return;
+    const signature = [...trackedAnimeIds].sort((a, b) => a - b).join(",");
+    if (airingSignatureRef.current === signature) return;
+
+    const controller = new AbortController();
+    fetch("/api/media/airing", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: trackedAnimeIds }),
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!controller.signal.aborted && data?.schedule) {
+          setAiringSchedule(
+            data.schedule as Record<number, { episode: number; airingAt: number }>
+          );
+          airingSignatureRef.current = signature;
+        }
+      })
+      .catch(() => {
+        // Ignore abort/network errors
+      });
+
+    return () => controller.abort();
+  }, [activeTab, entries]);
+
+  const upcomingEpisodes = useMemo(() => {
+    if (nowSec === 0) return [];
+    const items: Array<{
+      entry: UserEntry;
+      episode: number;
+      airingAt: number;
+      countdown: string;
+    }> = [];
+    for (const entry of Object.values(entries)) {
+      if (
+        entry.mediaType !== "ANIME" ||
+        (entry.status !== "IN_PROGRESS" && entry.status !== "WATCHLIST")
+      ) {
+        continue;
+      }
+      const live = airingSchedule[entry.anilistId];
+      const ep = live?.episode ?? entry.media.nextAiringEpisode ?? null;
+      const at = live?.airingAt ?? entry.media.nextAiringAt ?? null;
+      if (!ep || !at) continue;
+      const countdown = formatAiringCountdown(at, nowSec);
+      if (!countdown) continue;
+      items.push({ entry, episode: ep, airingAt: at, countdown });
+    }
+    return items.sort((a, b) => a.airingAt - b.airingAt);
+  }, [entries, airingSchedule, nowSec]);
+
+  const existingEntryIds = useMemo(
+    () => new Set(Object.keys(entries).map(Number)),
+    [entries]
+  );
+
+  const handleAniListImported = useCallback(
+    (importedEntries: UserEntry[], overwrite: boolean) => {
+      if (importedEntries.length === 0) return;
+      const current = entriesRef.current;
+      const appliedCount = overwrite
+        ? importedEntries.length
+        : importedEntries.filter((item) => !current[item.anilistId]).length;
+
+      setEntries((prev) => {
+        const next = { ...prev };
+        for (const item of importedEntries) {
+          if (overwrite || !next[item.anilistId]) {
+            next[item.anilistId] = item;
+          }
+        }
+        return next;
+      });
+      if (appliedCount > 0) {
+        toast.success(
+          `${appliedCount} œuvre${appliedCount > 1 ? "s" : ""} importée${appliedCount > 1 ? "s" : ""} depuis AniList !`
+        );
+      }
+    },
+    []
+  );
 
   const supabaseReady = isSupabaseConfigured();
   const [authUser, setAuthUser] = useState<{
@@ -1718,55 +1853,131 @@ export function AniBoxApp({ bannerSlot }: { bannerSlot?: ReactNode } = {}) {
         {/* MY LIST TAB */}
         {activeTab === "list" && (
           <section>
-            {/* Status filter pills */}
-            <div className="mb-5 flex flex-wrap gap-2">
-              {(
-                [
-                  { value: "ALL", label: `Tous (${listCounts.total})` },
-                  { value: "WATCHLIST", label: `Watchlist (${listCounts.watchlist})` },
-                  { value: "IN_PROGRESS", label: `En cours (${listCounts.inProgress})` },
-                  { value: "COMPLETED", label: `Terminés (${listCounts.completed})` },
-                  { value: "DROPPED", label: `Abandonnés (${listCounts.dropped})` },
-                ] as const
-              ).map((pill) => (
-                <button
-                  key={pill.value}
-                  type="button"
-                  onClick={() => setStatusFilter(pill.value)}
-                  className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-                    statusFilter === pill.value
-                      ? "border-[#00e054] bg-[#00e054]/15 text-[#00e054]"
-                      : "border-slate-700 bg-[#1c2228] text-slate-400 hover:text-white"
-                  }`}
-                >
-                  {pill.label}
-                </button>
-              ))}
+            {/* Status filter pills + AniList Import trigger */}
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { value: "ALL", label: `Tous (${listCounts.total})` },
+                    { value: "WATCHLIST", label: `Watchlist (${listCounts.watchlist})` },
+                    { value: "IN_PROGRESS", label: `En cours (${listCounts.inProgress})` },
+                    { value: "COMPLETED", label: `Terminés (${listCounts.completed})` },
+                    { value: "DROPPED", label: `Abandonnés (${listCounts.dropped})` },
+                  ] as const
+                ).map((pill) => (
+                  <button
+                    key={pill.value}
+                    type="button"
+                    onClick={() => setStatusFilter(pill.value)}
+                    className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                      statusFilter === pill.value
+                        ? "border-[#00e054] bg-[#00e054]/15 text-[#00e054]"
+                        : "border-slate-700 bg-[#1c2228] text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowImportModal(true)}
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-[#1c2228] px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-[#00e054] hover:text-[#00e054]"
+              >
+                <Download className="h-3.5 w-3.5 text-[#00e054]" />
+                Importer AniList
+              </button>
             </div>
+
+            {/* Upcoming episodes countdown strip (Simkl-inspired) */}
+            {mediaFilter !== "MANGA" && upcomingEpisodes.length > 0 && (
+              <div className="mb-5 rounded-2xl border border-slate-800 bg-[#1c2228]/80 p-3.5">
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
+                    <Clock className="h-3.5 w-3.5 text-[#40bcf4]" />
+                    Prochains épisodes ({upcomingEpisodes.length})
+                  </h2>
+                  <span className="text-[11px] text-slate-400">
+                    Tes animés en cours &amp; watchlist
+                  </span>
+                </div>
+                <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
+                  {upcomingEpisodes.map(({ entry, episode, countdown }) => (
+                    <button
+                      key={entry.anilistId}
+                      type="button"
+                      onClick={() => setSelectedMedia(entry.media)}
+                      className="group flex w-56 shrink-0 items-center gap-2.5 rounded-xl border border-slate-800 bg-[#14181c] p-2 text-left transition hover:border-[#40bcf4]/60"
+                    >
+                      {entry.media.coverUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={entry.media.coverUrl}
+                          alt={entry.media.titleDisplay}
+                          className="h-12 w-9 shrink-0 rounded object-cover"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-semibold text-white group-hover:text-[#40bcf4]">
+                          {entry.media.titleDisplay}
+                        </p>
+                        <p className="mt-1 inline-flex items-center gap-1 rounded bg-[#40bcf4]/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#40bcf4]">
+                          Ép. {episode} · {countdown}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {filteredEntries.length === 0 ? (
               <div className="rounded-2xl border border-slate-800 bg-[#1c2228] p-12 text-center">
                 <p className="text-sm font-medium text-slate-300">
                   Ta liste est encore vide pour ce filtre.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("explore")}
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#00e054] px-4 py-2 text-xs font-bold text-[#14181c] hover:bg-[#19f06a]"
-                >
-                  <Compass className="h-3.5 w-3.5" />
-                  Explorer le catalogue
-                </button>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("explore")}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#00e054] px-4 py-2 text-xs font-bold text-[#14181c] hover:bg-[#19f06a]"
+                  >
+                    <Compass className="h-3.5 w-3.5" />
+                    Explorer le catalogue
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowImportModal(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#14181c] px-4 py-2 text-xs font-semibold text-slate-200 transition hover:border-[#00e054] hover:text-white"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[#00e054]" />
+                    Importer depuis AniList
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {filteredEntries.map((entry) => {
                   const progressText = formatProgress(entry);
+                  const liveAiring = airingSchedule[entry.anilistId];
+                  const nextEp =
+                    liveAiring?.episode ?? entry.media.nextAiringEpisode ?? null;
+                  const nextAt =
+                    liveAiring?.airingAt ?? entry.media.nextAiringAt ?? null;
+                  const airingCountdown =
+                    entry.mediaType === "ANIME" &&
+                    (entry.status === "IN_PROGRESS" ||
+                      entry.status === "WATCHLIST") &&
+                    nextEp &&
+                    nextAt &&
+                    nowSec > 0
+                      ? formatAiringCountdown(nextAt, nowSec)
+                      : null;
                   return (
                     <div
                       key={entry.anilistId}
                       onClick={() => setSelectedMedia(entry.media)}
-                      className="flex cursor-pointer gap-3 rounded-xl border border-slate-800 bg-[#1c2228] p-3 transition hover:border-[#00e054]/60"
+                      className="flex min-w-0 cursor-pointer gap-3 overflow-hidden rounded-xl border border-slate-800 bg-[#1c2228] p-3 transition hover:border-[#00e054]/60"
                     >
                       {entry.media.coverUrl && (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -1776,7 +1987,7 @@ export function AniBoxApp({ bannerSlot }: { bannerSlot?: ReactNode } = {}) {
                           className="h-24 w-16 shrink-0 rounded-md object-cover"
                         />
                       )}
-                      <div className="flex flex-1 flex-col justify-between overflow-hidden">
+                      <div className="flex min-w-0 flex-1 flex-col justify-between overflow-hidden">
                         <div>
                           <div className="flex items-center justify-between gap-2">
                             <span
@@ -1789,6 +2000,12 @@ export function AniBoxApp({ bannerSlot }: { bannerSlot?: ReactNode } = {}) {
                           <h3 className="mt-1.5 truncate text-sm font-bold text-white">
                             {entry.media.titleDisplay}
                           </h3>
+                          {airingCountdown && nextEp && (
+                            <p className="mt-1 inline-flex items-center gap-1 rounded bg-[#40bcf4]/10 px-1.5 py-0.5 font-mono text-[11px] font-medium text-[#40bcf4]">
+                              <Clock className="h-3 w-3 shrink-0" />
+                              Ép. {nextEp} · {airingCountdown}
+                            </p>
+                          )}
                           {entry.review && (
                             <p className="mt-1 line-clamp-1 text-xs text-slate-400">
                               « {entry.review} »
@@ -1998,6 +2215,16 @@ export function AniBoxApp({ bannerSlot }: { bannerSlot?: ReactNode } = {}) {
         <AuthModal
           onClose={() => setShowAuthModal(false)}
           onAuthSuccess={() => setAuthError(null)}
+        />
+      )}
+
+      {/* AniList 1-Click Import Modal */}
+      {showImportModal && (
+        <AniListImportModal
+          existingIds={existingEntryIds}
+          isAuthenticated={Boolean(authUser)}
+          onClose={() => setShowImportModal(false)}
+          onImported={handleAniListImported}
         />
       )}
     </div>
