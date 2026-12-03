@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import type { Metadata } from "next";
 import { getPublicProfileByUsername } from "@/lib/public-profile";
+import { SITE_URL, serializeJsonLd } from "@/lib/seo";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { PublicProfileClient } from "@/components/PublicProfileClient";
 
@@ -27,6 +28,9 @@ export async function generateMetadata({
   return {
     title: `@${decoded}`,
     description: `Découvre la liste d'animés, mangas, favoris et critiques de @${decoded} sur AniBox.`,
+    alternates: {
+      canonical: `/u/${encodeURIComponent(decoded)}`,
+    },
   };
 }
 
@@ -65,12 +69,34 @@ async function PublicProfileContent({
     year: "numeric",
   }).format(new Date(profile.joinedAt));
 
+  const profileJsonLd = profile.isPublic
+    ? {
+        "@context": "https://schema.org",
+        "@type": "ProfilePage",
+        url: `${SITE_URL}/u/${encodeURIComponent(profile.username)}`,
+        mainEntity: {
+          "@type": "Person",
+          name: `@${profile.username}`,
+          alternateName: profile.username,
+          description: profile.bio ?? undefined,
+        },
+      }
+    : null;
+
   return (
-    <PublicProfileClient
-      profile={profile}
-      joinedLabel={joinedLabel}
-      viewerSignedIn={Boolean(viewerUserId)}
-    />
+    <>
+      {profileJsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: serializeJsonLd(profileJsonLd) }}
+        />
+      )}
+      <PublicProfileClient
+        profile={profile}
+        joinedLabel={joinedLabel}
+        viewerSignedIn={Boolean(viewerUserId)}
+      />
+    </>
   );
 }
 

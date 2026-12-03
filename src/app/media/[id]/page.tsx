@@ -13,6 +13,7 @@ import {
   Star,
 } from "lucide-react";
 import { getMediaById } from "@/lib/anilist";
+import { SITE_URL, serializeJsonLd } from "@/lib/seo";
 import { Badge } from "@/components/ui/badge";
 import { ShareButton } from "@/components/ShareButton";
 
@@ -56,6 +57,9 @@ export async function generateMetadata({
   return {
     title: item.titleDisplay,
     description,
+    alternates: {
+      canonical: `/media/${item.id}`,
+    },
     openGraph: {
       title: `${item.titleDisplay} — AniBox`,
       description,
@@ -88,8 +92,29 @@ async function MediaDetailContent({
         ? Math.max(0, item.nextAiringEpisode - 1)
         : item.episodes;
 
+  const mediaJsonLd: Record<string, unknown> = {
+    "@context": "https://schema.org",
+    "@type":
+      item.type === "MANGA"
+        ? "Book"
+        : item.format === "MOVIE"
+          ? "Movie"
+          : "TVSeries",
+    name: item.titleDisplay,
+    alternateName: item.titleRomaji,
+    url: `${SITE_URL}/media/${item.id}`,
+    image: item.coverUrl ?? undefined,
+    description: item.description ? item.description.slice(0, 300) : undefined,
+    genre: item.genres.length > 0 ? item.genres : undefined,
+    datePublished: item.seasonYear ? String(item.seasonYear) : undefined,
+  };
+
   return (
     <div className="min-h-screen bg-[#14181c] text-slate-100">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(mediaJsonLd) }}
+      />
       {/* Top banner */}
       <div className="relative h-56 w-full overflow-hidden border-b border-slate-800 bg-[#0f1317] sm:h-72">
         {item.bannerUrl ? (

@@ -53,6 +53,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AdminAnalyticsCharts,
+  downloadCsv,
+  type AdminAnalyticsData,
+} from "@/components/admin/AdminAnalyticsCharts";
 
 interface OverviewData {
   usersCount: number;
@@ -62,6 +67,7 @@ interface OverviewData {
   totalMessagesCount: number;
   serviceRoleConfigured: boolean;
   resendConfigured: boolean;
+  analytics?: AdminAnalyticsData;
 }
 
 interface SiteSettingsData {
@@ -584,6 +590,63 @@ export function AdminDashboard({
               <Badge variant="default">Storage site-assets : Actif</Badge>
             </CardContent>
           </Card>
+
+          {overview?.analytics && (
+            <AdminAnalyticsCharts
+              analytics={overview.analytics}
+              exportingUsers={loadingUsers}
+              onExportMessages={() => {
+                downloadCsv(
+                  `anibox-messages-${new Date().toISOString().slice(0, 10)}.csv`,
+                  ["Date", "Nom", "Email", "Sujet", "Statut", "Message"],
+                  messages.map((m) => [
+                    m.created_at,
+                    m.name,
+                    m.email,
+                    m.subject,
+                    m.status,
+                    m.message,
+                  ])
+                );
+                toast.success(`${messages.length} message(s) exporté(s) en CSV.`);
+              }}
+              onExportUsers={async () => {
+                let list = users;
+                if (list.length === 0) {
+                  setLoadingUsers(true);
+                  try {
+                    const res = await fetch("/api/admin/users");
+                    const data = await res.json().catch(() => null);
+                    if (!res.ok || !Array.isArray(data?.users)) {
+                      toast.error(
+                        "Impossible de charger la liste des utilisateurs pour l'export."
+                      );
+                      return;
+                    }
+                    list = data.users as ProfileRow[];
+                    setUsers(list);
+                  } catch {
+                    toast.error("Erreur réseau lors de l'export CSV.");
+                    return;
+                  } finally {
+                    setLoadingUsers(false);
+                  }
+                }
+                downloadCsv(
+                  `anibox-utilisateurs-${new Date().toISOString().slice(0, 10)}.csv`,
+                  ["ID", "Pseudo", "Email", "Rôle", "Inscrit le"],
+                  list.map((u) => [
+                    u.id,
+                    u.username ?? "",
+                    u.email ?? "",
+                    u.role,
+                    u.created_at,
+                  ])
+                );
+                toast.success(`${list.length} utilisateur(s) exporté(s) en CSV.`);
+              }}
+            />
+          )}
         </TabsContent>
 
         {/* TAB 2: IDENTITY & BANNER */}
