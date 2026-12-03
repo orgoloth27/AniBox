@@ -206,6 +206,12 @@ export async function getPublicProfileByUsername(
   };
 }
 
+const PROFILES_CACHE_TTL_MS = 60_000;
+const profilesListCache = new Map<
+  string,
+  { value: PublicProfileSummary[]; expiresAt: number }
+>();
+
 /**
  * Lists public user profiles for community discovery (strictly is_public = true,
  * never exposes email, role, or user_id).
@@ -219,6 +225,12 @@ export async function listPublicProfiles(
   const cleanQuery = (rawQuery ?? "").trim();
   if (cleanQuery.length > 60 || cleanQuery.includes("*")) {
     return [];
+  }
+
+  const cacheKey = cleanQuery.toLowerCase();
+  const cached = profilesListCache.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.value;
   }
 
   let profileQuery = admin
@@ -282,7 +294,7 @@ export async function listPublicProfiles(
     statsByUser.set(row.user_id, current);
   }
 
-  return profiles
+  const result = profiles
     .filter((p): p is typeof p & { username: string } => Boolean(p.username))
     .map((p) => {
       const s = statsByUser.get(p.id);
@@ -297,4 +309,15 @@ export async function listPublicProfiles(
       };
     })
     .sort((a, b) => b.totalEntries - a.totalEntries);
+
+  if (profilesListCache.size > 50) {
+    const firstKey = profilesListCache.keys().next().value;
+    if (firstKey !== undefined) profilesListCache.delete(firstKey);
+  }
+  profilesListCache.set(cacheKey, {
+    value: result,
+    expiresAt: Date.now() + PROFILES_CACHE_TTL_MS,
+  });
+
+  return result;
 }

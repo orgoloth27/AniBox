@@ -190,6 +190,28 @@ export function AniBoxApp() {
   const [debouncedMembersQuery, setDebouncedMembersQuery] = useState("");
   const [membersLoading, setMembersLoading] = useState(false);
   const membersLoadedQueryRef = useRef<string | null>(null);
+  const membersPrefetchingRef = useRef(false);
+
+  const prefetchMembers = useCallback(() => {
+    if (membersLoadedQueryRef.current !== null || membersPrefetchingRef.current) {
+      return;
+    }
+    membersPrefetchingRef.current = true;
+    fetch("/api/profiles")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.profiles) && membersLoadedQueryRef.current === null) {
+          setMembers(data.profiles as MemberCardSummary[]);
+          membersLoadedQueryRef.current = "";
+        }
+      })
+      .catch(() => {
+        // Ignore prefetch errors
+      })
+      .finally(() => {
+        membersPrefetchingRef.current = false;
+      });
+  }, []);
 
   const [entries, setEntries] = useState<Record<number, UserEntry>>({});
   const [hydrated, setHydrated] = useState(false);
@@ -361,12 +383,16 @@ export function AniBoxApp() {
     }) => {
       const fallbackUsername =
         user.user_metadata?.username || user.email?.split("@")[0] || null;
-      setAuthUser({
-        id: user.id,
-        email: user.email ?? "",
-        username: fallbackUsername,
-        role: "user",
-      });
+      setAuthUser((prev) =>
+        prev?.id === user.id
+          ? prev
+          : {
+              id: user.id,
+              email: user.email ?? "",
+              username: fallbackUsername,
+              role: "user",
+            }
+      );
 
       const { data: profile } = await supabase
         .from("profiles")
@@ -375,20 +401,28 @@ export function AniBoxApp() {
         .maybeSingle();
 
       if (profile) {
-        setAuthUser({
-          id: user.id,
-          email: user.email ?? "",
-          username: profile.username || fallbackUsername,
-          role: profile.role || "user",
-        });
+        const nextUsername = profile.username || fallbackUsername;
+        const nextRole = profile.role || "user";
+        setAuthUser((prev) =>
+          prev?.id === user.id &&
+          prev.username === nextUsername &&
+          prev.role === nextRole
+            ? prev
+            : {
+                id: user.id,
+                email: user.email ?? "",
+                username: nextUsername,
+                role: nextRole,
+              }
+        );
       }
     };
 
     supabase.auth.getUser().then(({ data }) => {
       if (data.user) {
-        void loadProfileForUser(data.user);
         if (syncedUserIdRef.current !== data.user.id) {
           syncedUserIdRef.current = data.user.id;
+          void loadProfileForUser(data.user);
           void loadCloudEntries(data.user.id);
         }
       }
@@ -399,9 +433,9 @@ export function AniBoxApp() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       if (session?.user) {
-        void loadProfileForUser(session.user);
         if (syncedUserIdRef.current !== session.user.id) {
           syncedUserIdRef.current = session.user.id;
+          void loadProfileForUser(session.user);
           void loadCloudEntries(session.user.id);
         }
       } else {
@@ -998,6 +1032,8 @@ export function AniBoxApp() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
+                  onMouseEnter={tab.id === "members" ? prefetchMembers : undefined}
+                  onFocus={tab.id === "members" ? prefetchMembers : undefined}
                   className={`relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                     isActive ? "text-white" : "text-slate-400 hover:text-white"
                   }`}
