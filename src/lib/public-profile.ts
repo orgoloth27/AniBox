@@ -63,6 +63,20 @@ export interface PublicProfileData {
   entries: PublicProfileEntry[];
 }
 
+interface CachedPublicProfileRecord {
+  ownerId: string;
+  data: Omit<PublicProfileData, "isOwner">;
+  expiresAt: number;
+}
+
+const SINGLE_PROFILE_CACHE_TTL_MS = 30_000;
+const singleProfileCache = new Map<string, CachedPublicProfileRecord>();
+
+export function invalidateProfileCaches(): void {
+  singleProfileCache.clear();
+  profilesListCache.clear();
+}
+
 /**
  * Loads a public user profile by username (case-insensitive).
  * Uses the server-only admin client and strictly projects non-sensitive fields
@@ -76,6 +90,16 @@ export async function getPublicProfileByUsername(
   const cleanUsername = rawUsername.trim();
   if (!cleanUsername || cleanUsername.length > 60 || cleanUsername.includes("*")) {
     return null;
+  }
+
+  const cacheKey = cleanUsername.toLowerCase();
+  const cached = singleProfileCache.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
+    const isOwner = Boolean(viewerUserId && viewerUserId === cached.ownerId);
+    if (!cached.data.isPublic && !isOwner) {
+      return null;
+    }
+    return { ...cached.data, isOwner };
   }
 
   const admin = createSupabaseAdminClient();
@@ -182,11 +206,10 @@ export async function getPublicProfileByUsername(
   );
   const reviewsCount = entries.filter((e) => e.review && e.review.trim().length > 0).length;
 
-  return {
+  const baseData: Omit<PublicProfileData, "isOwner"> = {
     username: profile.username,
     bio: profile.bio ?? null,
     isPublic: Boolean(profile.is_public),
-    isOwner,
     joinedAt: profile.created_at,
     heroBannerUrl,
     stats: {
@@ -203,6 +226,21 @@ export async function getPublicProfileByUsername(
     },
     favorites,
     entries,
+  };
+
+  if (singleProfileCache.size > 100) {
+    const firstKey = singleProfileCache.keys().next().value;
+    if (firstKey !== undefined) singleProfileCache.delete(firstKey);
+  }
+  singleProfileCache.set(cacheKey, {
+    ownerId: profile.id,
+    data: baseData,
+    expiresAt: Date.now() + SINGLE_PROFILE_CACHE_TTL_MS,
+  });
+
+  return {
+    ...baseData,
+    isOwner,
   };
 }
 

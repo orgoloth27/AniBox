@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { invalidateProfileCaches } from "@/lib/public-profile";
 
 const updateProfileSchema = z.object({
   username: z
@@ -87,6 +88,8 @@ export async function PATCH(request: NextRequest) {
         { status: 500 }
       );
     }
+
+    invalidateProfileCaches();
 
     return NextResponse.json({
       profile: {

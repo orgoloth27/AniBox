@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["cdg1"],
   "schedules": {
     "supabase-keepalive": {
       "schedule": "0 8 */3 * *",

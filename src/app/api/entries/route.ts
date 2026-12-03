@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { invalidateProfileCaches } from "@/lib/public-profile";
 import type { EntryStatus, MediaType, UserEntry } from "@/lib/types";
 
 const anilistImageUrl = z
@@ -230,6 +231,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
+  invalidateProfileCaches();
+
   return NextResponse.json({
     entry: mapRowToUserEntry(data as unknown as SupabaseEntryRow),
   });
@@ -272,6 +275,8 @@ export async function DELETE(request: NextRequest) {
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
+
+  invalidateProfileCaches();
 
   return NextResponse.json({ deleted: true, anilistId: parsed.data.anilistId });
 }

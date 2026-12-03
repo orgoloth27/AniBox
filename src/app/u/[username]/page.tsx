@@ -34,6 +34,62 @@ export async function generateMetadata({
   };
 }
 
+function ProfileSkeleton() {
+  return (
+    <div className="min-h-screen bg-[#14181c] text-slate-100">
+      <div className="border-b border-slate-800/80 bg-[#14181c]/95">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5">
+          <div className="h-4 w-28 animate-pulse rounded bg-slate-800" />
+          <div className="h-8 w-28 animate-pulse rounded-lg bg-slate-800" />
+        </div>
+      </div>
+      <div className="mx-auto max-w-6xl px-4 py-8">
+        <div className="overflow-hidden rounded-2xl border border-slate-800 bg-[#1c2228]">
+          <div className="h-36 w-full animate-pulse bg-slate-800/60 sm:h-44" />
+          <div className="flex flex-col justify-between gap-6 p-6 lg:flex-row lg:items-end">
+            <div className="flex items-center gap-4">
+              <div className="h-16 w-16 animate-pulse rounded-2xl bg-slate-800" />
+              <div className="space-y-2">
+                <div className="h-7 w-40 animate-pulse rounded bg-slate-800" />
+                <div className="h-4 w-32 animate-pulse rounded bg-slate-800/80" />
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-4 sm:grid-cols-5">
+              {[0, 1, 2, 3, 4].map((i) => (
+                <div key={i} className="space-y-1.5 text-center">
+                  <div className="mx-auto h-6 w-10 animate-pulse rounded bg-slate-800" />
+                  <div className="mx-auto h-3 w-14 animate-pulse rounded bg-slate-800/70" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          {Array.from({ length: 10 }).map((_, i) => (
+            <div
+              key={i}
+              className="aspect-[2/3] animate-pulse rounded-xl border border-slate-800 bg-[#1c2228]"
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+async function getViewerUserId(): Promise<string | null> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) return null;
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    return user?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function PublicProfileContent({
   paramsPromise,
 }: {
@@ -46,20 +102,20 @@ async function PublicProfileContent({
     notFound();
   }
 
-  let viewerUserId: string | null = null;
-  try {
-    const supabase = await createSupabaseServerClient();
-    if (supabase) {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      viewerUserId = user?.id ?? null;
-    }
-  } catch {
-    viewerUserId = null;
-  }
+  // Run auth lookup and profile query in parallel to eliminate server waterfall
+  const [viewerUserId, initialProfile] = await Promise.all([
+    getViewerUserId(),
+    getPublicProfileByUsername(decoded),
+  ]);
 
-  const profile = await getPublicProfileByUsername(decoded, viewerUserId);
+  // If the profile is private, re-check with viewerUserId (cache hit if already loaded)
+  const profile =
+    initialProfile !== null
+      ? await getPublicProfileByUsername(decoded, viewerUserId)
+      : viewerUserId
+        ? await getPublicProfileByUsername(decoded, viewerUserId)
+        : null;
+
   if (!profile) {
     notFound();
   }
@@ -102,13 +158,7 @@ async function PublicProfileContent({
 
 export default function PublicProfilePage({ params }: ProfilePageProps) {
   return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#14181c] text-sm text-slate-400">
-          Chargement du profil...
-        </div>
-      }
-    >
+    <Suspense fallback={<ProfileSkeleton />}>
       <PublicProfileContent paramsPromise={params} />
     </Suspense>
   );
