@@ -6,6 +6,19 @@ import { ContactForm } from "@/components/contact/ContactForm";
 export const metadata: Metadata = {
   title: "Contact",
   description: "Contacte l'équipe AniBox pour toute question ou suggestion.",
+  alternates: {
+    canonical: "/contact",
+  },
+  openGraph: {
+    title: "Contact — AniBox",
+    description: "Contacte l'équipe AniBox pour toute question ou suggestion.",
+    url: "/contact",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Contact — AniBox",
+    description: "Contacte l'équipe AniBox pour toute question ou suggestion.",
+  },
 };
 
 export default function ContactPage() {

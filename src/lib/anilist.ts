@@ -92,7 +92,14 @@ function normalizeMedia(raw: AniListRawMedia): MediaItem {
   const titleEnglish = raw.title?.english ?? null;
   const relations: MediaRelation[] | undefined = raw.relations?.edges
     ?.filter((edge) =>
-      ["PREQUEL", "SEQUEL", "SIDE_STORY", "SPIN_OFF"].includes(edge.relationType)
+      [
+        "PREQUEL",
+        "SEQUEL",
+        "SIDE_STORY",
+        "SPIN_OFF",
+        "ADAPTATION",
+        "PARENT",
+      ].includes(edge.relationType)
     )
     .map((edge) => ({
       id: edge.node.id,

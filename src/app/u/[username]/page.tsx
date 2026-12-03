@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -6,6 +6,7 @@ import type { Metadata } from "next";
 import { ArrowLeft } from "lucide-react";
 import { getPublicProfileByUsername } from "@/lib/public-profile";
 import { SITE_URL, serializeJsonLd } from "@/lib/seo";
+import { buildBreadcrumbJsonLd } from "@/lib/seo-hubs";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { PublicProfileClient } from "@/components/PublicProfileClient";
 
@@ -21,17 +22,56 @@ function safeDecodeSegment(value: string): string | null {
   }
 }
 
+const getCachedPublicProfile = cache(async (decodedUsername: string) => {
+  return getPublicProfileByUsername(decodedUsername);
+});
+
 export async function generateMetadata({
   params,
 }: ProfilePageProps): Promise<Metadata> {
   const { username } = await params;
   const decoded = safeDecodeSegment(username);
-  if (!decoded) return { title: "Profil introuvable" };
+  if (!decoded) {
+    return {
+      title: "Profil introuvable",
+      robots: { index: false, follow: false },
+    };
+  }
+
+  const profile = await getCachedPublicProfile(decoded);
+  if (!profile || !profile.isPublic) {
+    return {
+      title: "Profil introuvable",
+      robots: { index: false, follow: false },
+    };
+  }
+
+  const canonicalUsername = profile.username;
+  const canonicalPath = `/u/${encodeURIComponent(canonicalUsername)}`;
+  const description = profile.bio
+    ? `${profile.bio.slice(0, 120)} — ${profile.stats.total} œuvres suivies sur AniBox.`
+    : `Découvre la liste d'animés et mangas de @${canonicalUsername} (${profile.stats.total} œuvres, favoris et critiques) sur AniBox.`;
+
   return {
-    title: `@${decoded}`,
-    description: `Découvre la liste d'animés, mangas, favoris et critiques de @${decoded} sur AniBox.`,
+    title: `@${canonicalUsername}`,
+    description,
     alternates: {
-      canonical: `/u/${encodeURIComponent(decoded)}`,
+      canonical: canonicalPath,
+    },
+    openGraph: {
+      type: "profile",
+      url: canonicalPath,
+      title: `@${canonicalUsername} — AniBox`,
+      description,
+      images: profile.heroBannerUrl
+        ? [{ url: profile.heroBannerUrl }]
+        : undefined,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `@${canonicalUsername} — AniBox`,
+      description,
+      images: profile.heroBannerUrl ? [profile.heroBannerUrl] : undefined,
     },
   };
 }
@@ -113,13 +153,13 @@ async function PublicProfileContent({
   // Run auth lookup and profile query in parallel to eliminate server waterfall
   const [viewerUserId, initialProfile] = await Promise.all([
     getViewerUserId(),
-    getPublicProfileByUsername(decoded),
+    getCachedPublicProfile(decoded),
   ]);
 
-  // If the profile is private, re-check with viewerUserId (cache hit if already loaded)
+  // Reuse initialProfile for anonymous viewers; re-check with viewerUserId only when signed in
   const profile =
-    initialProfile !== null
-      ? await getPublicProfileByUsername(decoded, viewerUserId)
+    initialProfile !== null && !viewerUserId
+      ? initialProfile
       : viewerUserId
         ? await getPublicProfileByUsername(decoded, viewerUserId)
         : null;
@@ -147,12 +187,31 @@ async function PublicProfileContent({
       }
     : null;
 
+  const breadcrumbJsonLd = profile.isPublic
+    ? buildBreadcrumbJsonLd([
+        { name: "Accueil", path: "/" },
+        { name: "Membres", path: "/membres" },
+        {
+          name: `@${profile.username}`,
+          path: `/u/${encodeURIComponent(profile.username)}`,
+        },
+      ])
+    : null;
+
   return (
     <>
       {profileJsonLd && (
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: serializeJsonLd(profileJsonLd) }}
+        />
+      )}
+      {breadcrumbJsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: serializeJsonLd(breadcrumbJsonLd),
+          }}
         />
       )}
       <PublicProfileClient

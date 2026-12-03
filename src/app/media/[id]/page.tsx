@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -8,12 +8,20 @@ import {
   ArrowRight,
   BookOpen,
   Calendar,
+  ChevronRight,
   Film,
+  MessageSquare,
   Sparkles,
   Star,
+  Users,
 } from "lucide-react";
 import { getMediaById } from "@/lib/anilist";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { SITE_URL, serializeJsonLd } from "@/lib/seo";
+import {
+  buildBreadcrumbJsonLd,
+  getGenreHubByAniListName,
+} from "@/lib/seo-hubs";
 import { Badge } from "@/components/ui/badge";
 import { ShareButton } from "@/components/ShareButton";
 
@@ -34,7 +42,112 @@ const RELATION_FR: Record<string, string> = {
   SEQUEL: "Suite",
   SIDE_STORY: "Histoire parallèle",
   SPIN_OFF: "Spin-off",
+  ADAPTATION: "Adaptation",
+  PARENT: "Œuvre principale",
 };
+
+const ENTRY_STATUS_FR: Record<string, string> = {
+  COMPLETED: "Terminé",
+  IN_PROGRESS: "En cours",
+  WATCHLIST: "À voir",
+  DROPPED: "Abandonné",
+};
+
+const getCachedMediaById = cache(async (numericId: number) => {
+  return getMediaById(numericId).catch(() => null);
+});
+
+interface CommunityReview {
+  username: string;
+  rating: number | null;
+  review: string;
+  status: string;
+  updatedAt: string;
+}
+
+interface CommunityStats {
+  trackerCount: number;
+  ratingCount: number;
+  averageRating: number | null;
+  reviews: CommunityReview[];
+}
+
+async function getMediaCommunityStats(
+  anilistId: number
+): Promise<CommunityStats> {
+  const empty: CommunityStats = {
+    trackerCount: 0,
+    ratingCount: 0,
+    averageRating: null,
+    reviews: [],
+  };
+
+  const admin = createSupabaseAdminClient();
+  if (!admin) return empty;
+
+  try {
+    const { data, error } = await admin
+      .from("user_entries")
+      .select(
+        "rating, review, status, updated_at, profiles!inner(username, is_public)"
+      )
+      .eq("anilist_id", anilistId)
+      .eq("profiles.is_public", true)
+      .order("updated_at", { ascending: false })
+      .limit(50);
+
+    if (error || !data) return empty;
+
+    const ratings: number[] = [];
+    const reviews: CommunityReview[] = [];
+
+    for (const row of data) {
+      const rating = row.rating !== null ? Number(row.rating) : null;
+      if (rating !== null && Number.isFinite(rating)) {
+        ratings.push(rating);
+      }
+
+      const profileRow = Array.isArray(row.profiles)
+        ? row.profiles[0]
+        : row.profiles;
+      const username =
+        profileRow && typeof profileRow.username === "string"
+          ? profileRow.username
+          : null;
+
+      if (
+        username &&
+        typeof row.review === "string" &&
+        row.review.trim().length > 0 &&
+        reviews.length < 6
+      ) {
+        reviews.push({
+          username,
+          rating,
+          review: row.review.trim(),
+          status: row.status,
+          updatedAt: row.updated_at,
+        });
+      }
+    }
+
+    const averageRating =
+      ratings.length > 0
+        ? Math.round(
+            (ratings.reduce((sum, r) => sum + r, 0) / ratings.length) * 10
+          ) / 10
+        : null;
+
+    return {
+      trackerCount: data.length,
+      ratingCount: ratings.length,
+      averageRating,
+      reviews,
+    };
+  } catch {
+    return empty;
+  }
+}
 
 export async function generateMetadata({
   params,
@@ -42,28 +155,61 @@ export async function generateMetadata({
   const { id } = await params;
   const numericId = Number(id);
   if (!Number.isInteger(numericId) || numericId <= 0) {
-    return { title: "Œuvre introuvable" };
+    return {
+      title: "Œuvre introuvable",
+      robots: { index: false, follow: false },
+    };
   }
 
-  const item = await getMediaById(numericId).catch(() => null);
+  const item = await getCachedMediaById(numericId);
   if (!item) {
-    return { title: "Œuvre introuvable" };
+    return {
+      title: "Œuvre introuvable",
+      robots: { index: false, follow: false },
+    };
   }
 
+  const typeLabel = item.type === "ANIME" ? "Animé" : "Manga";
+  const yearPart = item.seasonYear ? ` (${item.seasonYear})` : "";
+  const pageTitle = `${item.titleDisplay} — ${typeLabel}${yearPart}, avis & suivi`;
+
+  const metaParts: string[] = [
+    `${item.titleDisplay} (${typeLabel}${yearPart})`,
+  ];
+  if (item.type === "ANIME" && item.episodes) {
+    metaParts.push(`${item.episodes} épisodes`);
+  } else if (item.type === "MANGA" && item.volumes) {
+    metaParts.push(`${item.volumes} tomes`);
+  }
+  if (item.averageScore) {
+    metaParts.push(`note ${item.averageScore}%`);
+  }
+  const prefix = `${metaParts.join(" · ")}. `;
   const description = item.description
-    ? item.description.slice(0, 160)
-    : `Découvre ${item.titleDisplay} sur AniBox.`;
+    ? `${prefix}${item.description}`.slice(0, 160)
+    : `${prefix}Suis ta progression, note l'œuvre et lis les avis de la communauté sur AniBox.`;
+
+  const canonicalPath = `/media/${item.id}`;
+  const ogImages = item.coverUrl ? [{ url: item.coverUrl }] : undefined;
 
   return {
-    title: item.titleDisplay,
+    title: pageTitle,
     description,
     alternates: {
-      canonical: `/media/${item.id}`,
+      canonical: canonicalPath,
     },
     openGraph: {
-      title: `${item.titleDisplay} — AniBox`,
+      type: "website",
+      url: canonicalPath,
+      title: `${pageTitle} — AniBox`,
       description,
-      images: item.coverUrl ? [{ url: item.coverUrl }] : undefined,
+      images: ogImages,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${pageTitle} — AniBox`,
+      description,
+      images: item.coverUrl ? [item.coverUrl] : undefined,
     },
   };
 }
@@ -80,7 +226,11 @@ async function MediaDetailContent({
     notFound();
   }
 
-  const item = await getMediaById(numericId).catch(() => null);
+  const [item, community] = await Promise.all([
+    getCachedMediaById(numericId),
+    getMediaCommunityStats(numericId),
+  ]);
+
   if (!item) {
     notFound();
   }
@@ -91,6 +241,22 @@ async function MediaDetailContent({
       : item.nextAiringEpisode
         ? Math.max(0, item.nextAiringEpisode - 1)
         : item.episodes;
+
+  const hubPath = item.type === "ANIME" ? "/animes" : "/mangas";
+  const hubLabel = item.type === "ANIME" ? "Animés" : "Mangas";
+
+  // Only emit first-party AggregateRating when AniBox members have actually rated this work
+  // (avoids fabricated rating counts or marking third-party scores as first-party reviews).
+  const aggregateRating =
+    community.averageRating !== null && community.ratingCount > 0
+      ? {
+          "@type": "AggregateRating",
+          ratingValue: community.averageRating,
+          bestRating: 5,
+          worstRating: 0.5,
+          ratingCount: community.ratingCount,
+        }
+      : undefined;
 
   const mediaJsonLd: Record<string, unknown> = {
     "@context": "https://schema.org",
@@ -107,13 +273,28 @@ async function MediaDetailContent({
     description: item.description ? item.description.slice(0, 300) : undefined,
     genre: item.genres.length > 0 ? item.genres : undefined,
     datePublished: item.seasonYear ? String(item.seasonYear) : undefined,
+    numberOfEpisodes:
+      item.type === "ANIME" && item.format !== "MOVIE" && item.episodes
+        ? item.episodes
+        : undefined,
+    aggregateRating,
   };
+
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd([
+    { name: "Accueil", path: "/" },
+    { name: hubLabel, path: hubPath },
+    { name: item.titleDisplay, path: `/media/${item.id}` },
+  ]);
 
   return (
     <div className="min-h-screen bg-[#14181c] text-slate-100">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(mediaJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
       />
       {/* Top banner */}
       <div className="relative h-56 w-full overflow-hidden border-b border-slate-800 bg-[#0f1317] sm:h-72">
@@ -153,7 +334,7 @@ async function MediaDetailContent({
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={item.coverUrl}
-              alt={item.titleDisplay}
+              alt={`Affiche de ${item.titleDisplay}`}
               className="h-64 w-44 shrink-0 rounded-xl border border-slate-700 object-cover shadow-2xl"
             />
           ) : (
@@ -163,6 +344,22 @@ async function MediaDetailContent({
           )}
 
           <div className="flex-1 space-y-3 pb-2">
+            {/* Breadcrumb */}
+            <nav
+              aria-label="Fil d'Ariane"
+              className="flex flex-wrap items-center gap-1 text-xs text-slate-400"
+            >
+              <Link href="/" className="transition hover:text-white">
+                Accueil
+              </Link>
+              <ChevronRight className="h-3 w-3 text-slate-600" />
+              <Link href={hubPath} className="transition hover:text-[#00e054]">
+                {hubLabel}
+              </Link>
+              <ChevronRight className="h-3 w-3 text-slate-600" />
+              <span className="truncate text-slate-300">{item.titleDisplay}</span>
+            </nav>
+
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="default">
                 {item.type === "ANIME" ? (
@@ -184,6 +381,12 @@ async function MediaDetailContent({
                 <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-amber-300">
                   <Star className="h-3 w-3 fill-current" />
                   {item.averageScore}%
+                </span>
+              )}
+              {community.averageRating !== null && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+                  <Users className="h-3 w-3" />
+                  {community.averageRating}/5 AniBox ({community.ratingCount})
                 </span>
               )}
             </div>
@@ -217,21 +420,42 @@ async function MediaDetailContent({
               {item.type === "MANGA" && item.chapters && (
                 <span>{item.chapters} chapitres</span>
               )}
+              {community.trackerCount > 0 && (
+                <span className="inline-flex items-center gap-1 text-slate-300">
+                  <Users className="h-3.5 w-3.5 text-[#00e054]" />
+                  {community.trackerCount} membre
+                  {community.trackerCount > 1 ? "s" : ""} sur AniBox
+                </span>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Genres */}
+        {/* Genres (clickable links to French genre SEO hubs) */}
         {item.genres.length > 0 && (
           <div className="mt-6 flex flex-wrap gap-2">
-            {item.genres.map((genre) => (
-              <span
-                key={genre}
-                className="rounded-full border border-slate-800 bg-[#1c2228] px-3 py-1 text-xs text-slate-300"
-              >
-                {genre}
-              </span>
-            ))}
+            {item.genres.map((genre) => {
+              const hub = getGenreHubByAniListName(genre);
+              if (hub) {
+                return (
+                  <Link
+                    key={genre}
+                    href={`/genres/${hub.slug}`}
+                    className="rounded-full border border-slate-800 bg-[#1c2228] px-3 py-1 text-xs text-slate-200 transition hover:border-[#00e054]/60 hover:text-[#00e054]"
+                  >
+                    {hub.labelFr}
+                  </Link>
+                );
+              }
+              return (
+                <span
+                  key={genre}
+                  className="rounded-full border border-slate-800 bg-[#1c2228] px-3 py-1 text-xs text-slate-300"
+                >
+                  {genre}
+                </span>
+              );
+            })}
           </div>
         )}
 
@@ -245,6 +469,45 @@ async function MediaDetailContent({
             {item.description || "Aucun synopsis disponible pour cette œuvre."}
           </p>
         </section>
+
+        {/* AniBox Community Reviews */}
+        {community.reviews.length > 0 && (
+          <section className="mt-8">
+            <h2 className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-slate-400">
+              <MessageSquare className="h-3.5 w-3.5 text-[#00e054]" />
+              Avis de la communauté AniBox ({community.reviews.length})
+            </h2>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {community.reviews.map((rev) => (
+                <article
+                  key={`${rev.username}-${rev.updatedAt}`}
+                  className="rounded-xl border border-slate-800 bg-[#1c2228] p-4"
+                >
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <Link
+                      href={`/u/${encodeURIComponent(rev.username)}`}
+                      className="text-xs font-semibold text-[#40bcf4] transition hover:text-white"
+                    >
+                      @{rev.username}
+                    </Link>
+                    <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                      <span>{ENTRY_STATUS_FR[rev.status] ?? rev.status}</span>
+                      {rev.rating !== null && (
+                        <span className="inline-flex items-center gap-0.5 font-semibold text-amber-300">
+                          <Star className="h-3 w-3 fill-current" />
+                          {rev.rating}/5
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <p className="line-clamp-4 whitespace-pre-line text-xs leading-relaxed text-slate-300">
+                    {rev.review}
+                  </p>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Related works */}
         {item.relations && item.relations.length > 0 && (

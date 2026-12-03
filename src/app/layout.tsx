@@ -24,9 +24,6 @@ const monoFont = JetBrains_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  alternates: {
-    canonical: "/",
-  },
   title: {
     default: "AniBox — Ton journal d'animés et de mangas",
     template: "%s — AniBox",

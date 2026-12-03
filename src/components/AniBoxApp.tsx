@@ -178,7 +178,17 @@ function buildEntryPayload(entry: UserEntry) {
   };
 }
 
-export function AniBoxApp({ bannerSlot }: { bannerSlot?: ReactNode } = {}) {
+export function AniBoxApp({
+  bannerSlot,
+  initialCatalog,
+}: {
+  bannerSlot?: ReactNode;
+  initialCatalog?: {
+    items: MediaItem[];
+    hasNextPage: boolean;
+    page: number;
+  };
+} = {}) {
   const [activeTab, setActiveTab] = useState<MainTab>("explore");
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("ALL");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
@@ -190,15 +200,21 @@ export function AniBoxApp({ bannerSlot }: { bannerSlot?: ReactNode } = {}) {
   const [exploreYear, setExploreYear] = useState("ALL");
   const [exploreSort, setExploreSort] = useState("");
 
-  const [results, setResults] = useState<MediaItem[]>([]);
-  const [page, setPage] = useState(1);
-  const [hasNextPage, setHasNextPage] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [results, setResults] = useState<MediaItem[]>(
+    () => initialCatalog?.items ?? []
+  );
+  const [page, setPage] = useState(initialCatalog?.page ?? 1);
+  const [hasNextPage, setHasNextPage] = useState(
+    Boolean(initialCatalog?.hasNextPage)
+  );
+  const [loading, setLoading] = useState(!initialCatalog);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const loadingMoreRef = useRef(false);
-  const exploreSignatureRef = useRef<string>("");
+  const exploreSignatureRef = useRef<string>(
+    initialCatalog ? "type=ALL&page=1" : ""
+  );
 
   const [members, setMembers] = useState<MemberCardSummary[]>([]);
   const [membersQuery, setMembersQuery] = useState("");
@@ -1479,7 +1495,7 @@ export function AniBoxApp({ bannerSlot }: { bannerSlot?: ReactNode } = {}) {
             </div>
 
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-bold tracking-tight text-slate-100">
+              <h1 className="text-base font-bold tracking-tight text-slate-100">
                 {debouncedQuery
                   ? `Résultats pour « ${debouncedQuery} »`
                   : exploreStatus !== "ALL" ||
@@ -1489,7 +1505,7 @@ export function AniBoxApp({ bannerSlot }: { bannerSlot?: ReactNode } = {}) {
                       exploreSort !== ""
                     ? `Catalogue filtré (${results.length}${hasNextPage ? "+" : ""})`
                     : "Tendances du moment"}
-              </h2>
+              </h1>
             </div>
 
             {error && (
