@@ -728,6 +728,7 @@ export function PublicProfileClient({
                       {active && (
                         <motion.span
                           layoutId="profile-status-pill"
+                          initial={false}
                           style={{ borderRadius: 8 }}
                           transition={{
                             type: "spring",
@@ -769,6 +770,7 @@ export function PublicProfileClient({
                       {active && (
                         <motion.span
                           layoutId="profile-type-pill"
+                          initial={false}
                           style={{ borderRadius: 8 }}
                           transition={{
                             type: "spring",

@@ -89,7 +89,7 @@ export function AdminAnalyticsCharts({
       <div className="grid gap-5 lg:grid-cols-3">
         {/* 14-day Activity AreaChart */}
         <Card className="min-w-0 lg:col-span-2">
-          <CardHeader className="flex flex-row items-start justify-between gap-4">
+          <CardHeader className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
             <div>
               <CardTitle className="flex items-center gap-2 text-base">
                 <TrendingUp className="h-4 w-4 text-[#00e054]" />

@@ -7,11 +7,14 @@ import { SiteBanner } from "@/components/SiteBanner";
 export default function HomePage() {
   return (
     <div className="flex min-h-screen flex-col">
-      <Suspense fallback={null}>
-        <SiteBanner />
-      </Suspense>
       <div className="flex-1">
-        <AniBoxApp />
+        <AniBoxApp
+          bannerSlot={
+            <Suspense fallback={null}>
+              <SiteBanner />
+            </Suspense>
+          }
+        />
       </div>
       <footer className="border-t border-slate-800/80 bg-[#111519] py-5 text-xs text-slate-400">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4">

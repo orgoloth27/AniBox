@@ -1,7 +1,9 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import type { Metadata } from "next";
+import { ArrowLeft } from "lucide-react";
 import { getPublicProfileByUsername } from "@/lib/public-profile";
 import { SITE_URL, serializeJsonLd } from "@/lib/seo";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -39,7 +41,13 @@ function ProfileSkeleton() {
     <div className="min-h-screen bg-[#14181c] text-slate-100">
       <div className="border-b border-slate-800/80 bg-[#14181c]/95">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5">
-          <div className="h-4 w-28 animate-pulse rounded bg-slate-800" />
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 transition hover:text-white"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            AniBox
+          </Link>
           <div className="h-8 w-28 animate-pulse rounded-lg bg-slate-800" />
         </div>
       </div>
@@ -64,8 +72,8 @@ function ProfileSkeleton() {
             </div>
           </div>
         </div>
-        <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-          {Array.from({ length: 10 }).map((_, i) => (
+        <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
             <div
               key={i}
               className="aspect-[2/3] animate-pulse rounded-xl border border-slate-800 bg-[#1c2228]"

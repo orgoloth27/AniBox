@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { motion, MotionConfig } from "motion/react";
+import { LayoutGroup, motion, MotionConfig } from "motion/react";
 import {
   ArrowUpRight,
   Bookmark,
@@ -163,7 +163,7 @@ function buildEntryPayload(entry: UserEntry) {
   };
 }
 
-export function AniBoxApp() {
+export function AniBoxApp({ bannerSlot }: { bannerSlot?: ReactNode } = {}) {
   const [activeTab, setActiveTab] = useState<MainTab>("explore");
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>("ALL");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
@@ -975,18 +975,6 @@ export function AniBoxApp() {
     return { completed, watchlist, inProgress, dropped, total };
   }, [allEntries, mediaFilter]);
 
-  const stats = useMemo(() => {
-    let completed = 0;
-    let watchlist = 0;
-    let inProgress = 0;
-    for (const e of allEntries) {
-      if (e.status === "COMPLETED") completed++;
-      else if (e.status === "WATCHLIST") watchlist++;
-      else if (e.status === "IN_PROGRESS") inProgress++;
-    }
-    return { completed, watchlist, inProgress, total: allEntries.length };
-  }, [allEntries]);
-
   return (
     <MotionConfig reducedMotion="user">
     <div className="flex min-h-screen flex-col">
@@ -1015,6 +1003,7 @@ export function AniBoxApp() {
           </div>
 
           {/* Navigation tabs — Fluid Functionalism spring indicator */}
+          <LayoutGroup id="anibox-main-nav">
           <nav className="flex items-center gap-1 rounded-xl border border-slate-800 bg-[#1c2228] p-1">
             {(
               [
@@ -1041,6 +1030,7 @@ export function AniBoxApp() {
                   {isActive && (
                     <motion.span
                       layoutId="anibox-nav-pill"
+                      initial={false}
                       style={{ borderRadius: 8 }}
                       transition={{
                         type: "spring",
@@ -1056,32 +1046,18 @@ export function AniBoxApp() {
                       className={`h-3.5 w-3.5 ${tab.id === "foryou" ? "text-[#00e054]" : ""}`}
                     />
                     {tab.label}
-                    {tab.id === "list" && stats.total > 0 && (
-                      <span className="rounded-full bg-[#00e054]/20 px-1.5 font-mono text-[11px] text-[#00e054]">
-                        {stats.total}
-                      </span>
-                    )}
                   </span>
                 </button>
               );
             })}
           </nav>
+          </LayoutGroup>
 
-          {/* Quick stats + Auth button */}
-          <div className="flex items-center gap-3">
-            <div className="hidden items-center gap-4 text-xs text-slate-400 lg:flex">
-              <span>
-                <strong className="text-[#00e054]">{stats.completed}</strong> vus/lus
-              </span>
-              <span>
-                <strong className="text-[#ff8000]">{stats.inProgress}</strong> en cours
-              </span>
-              <span>
-                <strong className="text-[#40bcf4]">{stats.watchlist}</strong> watchlist
-              </span>
-            </div>
-
-            {authUser ? (
+          {/* Auth controls (fixed-height single-row header — zero wrap jump) */}
+          <div className="flex min-h-[32px] items-center justify-end gap-2">
+            {!authChecked ? (
+              <div className="h-8 w-28 animate-pulse rounded-lg bg-slate-800/70" />
+            ) : authUser ? (
               <div className="flex items-center gap-2">
                 {authUser.username && (
                   <Link
@@ -1126,6 +1102,9 @@ export function AniBoxApp() {
           </div>
         </div>
       </header>
+
+      {/* Announcement Banner rendered below sticky header so header stays locked at y=0 */}
+      {bannerSlot}
 
       {/* Main content */}
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
@@ -1238,6 +1217,7 @@ export function AniBoxApp() {
                   {active && (
                     <motion.span
                       layoutId="anibox-media-filter-pill"
+                      initial={false}
                       style={{ borderRadius: 8 }}
                       transition={{
                         type: "spring",
@@ -1816,7 +1796,8 @@ export function AniBoxApp() {
                             {progressText ??
                               (entry.mediaType === "ANIME" ? "Animé" : "Manga")}
                           </span>
-                          {entry.status !== "COMPLETED" && (
+                          {entry.status !== "COMPLETED" &&
+                            entry.status !== "DROPPED" && (
                             <button
                               type="button"
                               onClick={(e) => handleQuickIncrement(entry, e)}
