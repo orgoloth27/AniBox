@@ -129,16 +129,18 @@ async function MediaDetailContent({
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-[#14181c] via-[#14181c]/50 to-transparent" />
 
-        <div className="absolute left-0 right-0 top-0 mx-auto flex max-w-5xl items-center justify-between px-4 py-4">
+        <div className="absolute left-0 right-0 top-0 mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-4">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#14181c]/80 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-xs transition hover:border-slate-500 hover:text-white"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700/80 bg-[#14181c]/80 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-xs transition hover:border-slate-500 hover:text-white"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Retour au catalogue
+            <span>
+              <span className="hidden sm:inline">Retour au </span>Catalogue
+            </span>
           </Link>
           <ShareButton
-            label="Partager la fiche"
+            label="Partager"
             toastMessage="Lien de la fiche copié !"
           />
         </div>
@@ -250,12 +252,12 @@ async function MediaDetailContent({
             <h2 className="mb-4 text-xs font-semibold uppercase tracking-widest text-slate-400">
               Œuvres liées &amp; saisons
             </h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {item.relations.map((rel) => (
                 <Link
                   key={`${rel.relationType}-${rel.id}`}
                   href={`/media/${rel.id}`}
-                  className="group flex items-center gap-3 rounded-xl border border-slate-800 bg-[#1c2228] p-3 transition hover:border-[#00e054]/60"
+                  className="group flex min-w-0 items-center gap-3 overflow-hidden rounded-xl border border-slate-800 bg-[#1c2228] p-3 transition hover:border-[#00e054]/60"
                 >
                   {rel.coverUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -268,18 +270,18 @@ async function MediaDetailContent({
                     <div className="h-16 w-11 shrink-0 rounded-md bg-slate-800" />
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#40bcf4]">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[#40bcf4]">
                       {RELATION_FR[rel.relationType] ?? rel.relationType}
                     </p>
                     <p className="truncate text-sm font-semibold text-slate-100 group-hover:text-white">
                       {rel.title}
                     </p>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-400">
                       {rel.type === "ANIME" ? "Animé" : "Manga"}
                       {rel.seasonYear ? ` • ${rel.seasonYear}` : ""}
                     </p>
                   </div>
-                  <ArrowRight className="h-4 w-4 shrink-0 text-slate-500 transition group-hover:translate-x-0.5 group-hover:text-[#00e054]" />
+                  <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#00e054]" />
                 </Link>
               ))}
             </div>

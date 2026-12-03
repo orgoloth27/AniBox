@@ -29,3 +29,12 @@ h3 {
   font-family: var(--font-display), var(--font-sans), system-ui, sans-serif;
   text-wrap: balance;
 }
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

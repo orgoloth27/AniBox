@@ -414,33 +414,36 @@ export function PublicProfileClient({
       <div className="min-h-screen bg-[#14181c] text-slate-100">
         {/* Top bar */}
         <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#14181c]/95 backdrop-blur-md">
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5">
-            <div className="flex items-center gap-4">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:gap-3 sm:py-3.5">
+            <div className="flex min-w-0 items-center gap-3 sm:gap-4">
               <Link
                 href="/"
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 transition hover:text-white"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-medium text-slate-300 transition hover:text-white"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 AniBox
               </Link>
               <Link
                 href="/membres"
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 transition hover:text-[#00e054]"
+                aria-label="Membres"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-medium text-slate-400 transition hover:text-[#00e054]"
               >
                 <Users className="h-3.5 w-3.5" />
-                Membres
+                <span className="hidden sm:inline">Membres</span>
               </Link>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               {profile.isOwner && (
                 <button
                   type="button"
                   onClick={openEditModal}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#1c2228] px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-[#00e054] hover:text-white"
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-[#1c2228] px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-[#00e054] hover:text-white sm:px-3"
                 >
-                  <Pencil className="h-3.5 w-3.5 text-[#00e054]" />
-                  Modifier le profil
+                  <Pencil className="h-3.5 w-3.5 shrink-0 text-[#00e054]" />
+                  <span>
+                    Modifier<span className="hidden sm:inline"> le profil</span>
+                  </span>
                 </button>
               )}
               {isPublic && (

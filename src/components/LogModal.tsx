@@ -227,9 +227,9 @@ export function LogModal({
         </div>
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          <div className="overflow-y-auto px-6 pb-4">
+          <div className="overflow-y-auto px-4 pb-4 sm:px-6">
           {/* Poster + Title */}
-          <div className="-mt-14 mb-5 flex gap-4">
+          <div className="-mt-14 mb-5 flex gap-3 sm:gap-4">
             {detailedMedia.coverUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
@@ -243,31 +243,31 @@ export function LogModal({
               </div>
             )}
 
-            <div className="pt-14">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-0 flex-1 pt-14">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#00e054]">
                   {detailedMedia.type === "ANIME" ? "Animé" : "Manga"}
                 </span>
                 {detailedMedia.format &&
                   detailedMedia.format !== detailedMedia.type && (
-                    <span className="text-xs text-slate-400">
+                    <span className="whitespace-nowrap text-xs text-slate-400">
                       {detailedMedia.format}
                     </span>
                   )}
                 {detailedMedia.seasonYear && (
-                  <span className="text-xs text-slate-400">
-                    • {detailedMedia.seasonYear}
+                  <span className="whitespace-nowrap text-xs text-slate-400">
+                    {detailedMedia.seasonYear}
                   </span>
                 )}
                 {detailedMedia.averageScore && (
-                  <span className="text-xs text-slate-400">
-                    • AniList {detailedMedia.averageScore}%
+                  <span className="whitespace-nowrap rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-300">
+                    AniList {detailedMedia.averageScore}%
                   </span>
                 )}
               </div>
               <h2
                 id="log-modal-title"
-                className="mt-1 text-xl font-bold text-white"
+                className="mt-1 text-lg font-bold leading-snug text-white sm:text-xl"
               >
                 {detailedMedia.titleDisplay}
               </h2>
@@ -373,9 +373,11 @@ export function LogModal({
             </div>
 
             {detailedMedia.type === "ANIME" ? (
-              <div className="flex items-center gap-3">
-                <span className="text-sm text-slate-300">Épisodes vus</span>
-                <div className="ml-auto flex items-center gap-2">
+              <div className="flex items-center gap-2 sm:gap-3">
+                <span className="shrink-0 whitespace-nowrap text-sm text-slate-300">
+                  Épisodes vus
+                </span>
+                <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
                   <button
                     type="button"
                     aria-label="Retirer un épisode"
@@ -396,7 +398,7 @@ export function LogModal({
                         clampProgress(Number(e.target.value) || 0, maxEpisodes)
                       )
                     }
-                    className="w-20 rounded-md border border-slate-700 bg-[#1c2228] px-2 py-1 text-center text-sm font-semibold text-white focus:border-[#00e054] focus:outline-none disabled:opacity-50"
+                    className="w-16 rounded-md border border-slate-700 bg-[#1c2228] px-2 py-1 text-center text-sm font-semibold text-white focus:border-[#00e054] focus:outline-none disabled:opacity-50 sm:w-20"
                   />
                   <button
                     type="button"

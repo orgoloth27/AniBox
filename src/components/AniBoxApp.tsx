@@ -980,9 +980,9 @@ export function AniBoxApp({ bannerSlot }: { bannerSlot?: ReactNode } = {}) {
     <div className="flex min-h-screen flex-col">
       {/* Sticky Letterboxd-style Header */}
       <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#14181c]/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-3 gap-y-2.5 px-4 py-2.5 lg:flex-nowrap lg:py-3">
           {/* Brand */}
-          <div className="flex items-center gap-3">
+          <div className="order-1 flex shrink-0 items-center gap-3">
             <button
               type="button"
               onClick={() => {
@@ -1002,71 +1002,20 @@ export function AniBoxApp({ bannerSlot }: { bannerSlot?: ReactNode } = {}) {
             </button>
           </div>
 
-          {/* Navigation tabs — Fluid Functionalism spring indicator */}
-          <LayoutGroup id="anibox-main-nav">
-          <nav className="flex items-center gap-1 rounded-xl border border-slate-800 bg-[#1c2228] p-1">
-            {(
-              [
-                { id: "explore", label: "Explorer", icon: Compass },
-                { id: "foryou", label: "Pour toi", icon: Sparkles },
-                { id: "list", label: "Ma Liste", icon: ListChecks },
-                { id: "diary", label: "Journal", icon: Calendar },
-                { id: "members", label: "Membres", icon: Users },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  onMouseEnter={tab.id === "members" ? prefetchMembers : undefined}
-                  onFocus={tab.id === "members" ? prefetchMembers : undefined}
-                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    isActive ? "text-white" : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  {isActive && (
-                    <motion.span
-                      layoutId="anibox-nav-pill"
-                      initial={false}
-                      style={{ borderRadius: 8 }}
-                      transition={{
-                        type: "spring",
-                        stiffness: 500,
-                        damping: 38,
-                        mass: 0.7,
-                      }}
-                      className="absolute inset-0 bg-[#2c3440]"
-                    />
-                  )}
-                  <span className="relative z-10 inline-flex items-center gap-1.5">
-                    <Icon
-                      className={`h-3.5 w-3.5 ${tab.id === "foryou" ? "text-[#00e054]" : ""}`}
-                    />
-                    {tab.label}
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
-          </LayoutGroup>
-
-          {/* Auth controls (fixed-height single-row header — zero wrap jump) */}
-          <div className="flex min-h-[32px] items-center justify-end gap-2">
+          {/* Auth controls — row 1 right on mobile/tablet, right column on desktop */}
+          <div className="order-2 flex min-h-[32px] shrink-0 items-center justify-end gap-1.5 sm:gap-2 lg:order-3">
             {!authChecked ? (
-              <div className="h-8 w-28 animate-pulse rounded-lg bg-slate-800/70" />
+              <div className="h-8 w-24 animate-pulse rounded-lg bg-slate-800/70 sm:w-28" />
             ) : authUser ? (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 {authUser.username && (
                   <Link
                     href={`/u/${encodeURIComponent(authUser.username)}`}
-                    className="hidden items-center gap-1.5 rounded-lg border border-slate-800 bg-[#1c2228] px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:text-white sm:inline-flex"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#1c2228] px-2 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:text-white sm:px-2.5"
                     title="Voir mon profil public"
                   >
-                    <User className="h-3.5 w-3.5 text-[#00e054]" />
-                    <span className="max-w-[120px] truncate">
+                    <User className="h-3.5 w-3.5 shrink-0 text-[#00e054]" />
+                    <span className="max-w-[84px] truncate sm:max-w-[120px]">
                       @{authUser.username}
                     </span>
                   </Link>
@@ -1074,32 +1023,88 @@ export function AniBoxApp({ bannerSlot }: { bannerSlot?: ReactNode } = {}) {
                 {authUser.role === "admin" && (
                   <Link
                     href="/admin"
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-[#00e054] transition hover:bg-emerald-500/20"
+                    aria-label="Administration"
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 py-1.5 text-xs font-semibold text-[#00e054] transition hover:bg-emerald-500/20 sm:px-2.5"
                   >
-                    <Shield className="h-3.5 w-3.5" />
+                    <Shield className="h-3.5 w-3.5 shrink-0" />
                     <span className="hidden sm:inline">Admin</span>
                   </Link>
                 )}
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#1c2228] px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-rose-500/60 hover:text-white"
+                  aria-label="Déconnexion"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#1c2228] px-2 py-1.5 text-xs font-medium text-slate-300 transition hover:border-rose-500/60 hover:text-white sm:px-3"
                 >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Déconnexion</span>
+                  <LogOut className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden md:inline">Déconnexion</span>
                 </button>
               </div>
             ) : (
               <button
                 type="button"
                 onClick={() => setShowAuthModal(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#00e054]/50 bg-[#00e054]/10 px-3 py-1.5 text-xs font-semibold text-[#00e054] transition hover:bg-[#00e054] hover:text-[#14181c]"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#00e054]/50 bg-[#00e054]/10 px-3 py-1.5 text-xs font-semibold text-[#00e054] transition hover:bg-[#00e054] hover:text-[#14181c]"
               >
-                <LogIn className="h-3.5 w-3.5" />
+                <LogIn className="h-3.5 w-3.5 shrink-0" />
                 {supabaseReady ? "Connexion" : "Activer Cloud"}
               </button>
             )}
           </div>
+
+          {/* Navigation tabs — Fluid Functionalism spring indicator (horizontal scroll on mobile, 1 row) */}
+          <LayoutGroup id="anibox-main-nav">
+            <nav
+              aria-label="Navigation principale"
+              className="no-scrollbar order-3 flex w-full items-center gap-1 overflow-x-auto rounded-xl border border-slate-800 bg-[#1c2228] p-1 sm:justify-center lg:order-2 lg:w-auto lg:justify-start lg:overflow-visible"
+            >
+              {(
+                [
+                  { id: "explore", label: "Explorer", icon: Compass },
+                  { id: "foryou", label: "Pour toi", icon: Sparkles },
+                  { id: "list", label: "Ma Liste", icon: ListChecks },
+                  { id: "diary", label: "Journal", icon: Calendar },
+                  { id: "members", label: "Membres", icon: Users },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    onMouseEnter={tab.id === "members" ? prefetchMembers : undefined}
+                    onFocus={tab.id === "members" ? prefetchMembers : undefined}
+                    className={`relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${
+                      isActive ? "text-white" : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="anibox-nav-pill"
+                        initial={false}
+                        style={{ borderRadius: 8 }}
+                        transition={{
+                          type: "spring",
+                          stiffness: 500,
+                          damping: 38,
+                          mass: 0.7,
+                        }}
+                        className="absolute inset-0 bg-[#2c3440]"
+                      />
+                    )}
+                    <span className="relative z-10 inline-flex items-center gap-1.5 whitespace-nowrap">
+                      <Icon
+                        className={`h-3.5 w-3.5 shrink-0 ${tab.id === "foryou" ? "text-[#00e054]" : ""}`}
+                      />
+                      {tab.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+          </LayoutGroup>
         </div>
       </header>
 
@@ -1842,9 +1847,9 @@ export function AniBoxApp({ bannerSlot }: { bannerSlot?: ReactNode } = {}) {
                       <div
                         key={entry.anilistId}
                         onClick={() => setSelectedMedia(entry.media)}
-                        className="flex cursor-pointer items-center gap-4 rounded-xl border border-slate-800 bg-[#1c2228] p-3 transition hover:border-slate-600"
+                        className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-800 bg-[#1c2228] p-2.5 transition hover:border-slate-600 sm:gap-4 sm:p-3"
                       >
-                        <div className="w-20 shrink-0 text-center text-xs font-medium text-slate-400">
+                        <div className="w-14 shrink-0 text-center text-[11px] font-medium text-slate-400 sm:w-20 sm:text-xs">
                           {date}
                         </div>
                         {entry.media.coverUrl && (

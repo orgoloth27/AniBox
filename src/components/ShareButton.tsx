@@ -26,7 +26,13 @@ export function ShareButton({
   }
 
   return (
-    <Button type="button" variant="outline" size="sm" onClick={handleCopy}>
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      onClick={handleCopy}
+      className="shrink-0 whitespace-nowrap"
+    >
       {copied ? (
         <Check className="h-3.5 w-3.5 text-[#00e054]" />
       ) : (
