@@ -95,6 +95,18 @@ export default async function HomePage() {
               <Mail className="h-3.5 w-3.5" />
               Contact
             </Link>
+            <Link
+              href="/mentions-legales"
+              className="text-slate-400 transition-colors hover:text-white"
+            >
+              Mentions légales
+            </Link>
+            <Link
+              href="/confidentialite"
+              className="text-slate-400 transition-colors hover:text-white"
+            >
+              Confidentialité
+            </Link>
           </nav>
         </div>
       </footer>

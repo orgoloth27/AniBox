@@ -1,4 +1,5 @@
 import { Suspense, cache } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -152,6 +153,7 @@ async function getMediaCommunityStats(
 export async function generateMetadata({
   params,
 }: MediaPageProps): Promise<Metadata> {
+  await connection();
   const { id } = await params;
   const numericId = Number(id);
   if (!Number.isInteger(numericId) || numericId <= 0) {
@@ -331,12 +333,16 @@ async function MediaDetailContent({
       <main className="mx-auto -mt-28 max-w-5xl px-4 pb-16">
         <div className="relative flex flex-col gap-6 sm:flex-row sm:items-end">
           {item.coverUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={item.coverUrl}
-              alt={`Affiche de ${item.titleDisplay}`}
-              className="h-64 w-44 shrink-0 rounded-xl border border-slate-700 object-cover shadow-2xl"
-            />
+            <div className="relative h-64 w-44 shrink-0 overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
+              <Image
+                src={item.coverUrl}
+                alt={`Affiche de ${item.titleDisplay}`}
+                fill
+                priority
+                sizes="176px"
+                className="object-cover"
+              />
+            </div>
           ) : (
             <div className="flex h-64 w-44 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-xs text-slate-500">
               Sans affiche

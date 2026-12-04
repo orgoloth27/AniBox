@@ -176,7 +176,7 @@ export function ContactForm() {
           )}
 
           <div className="flex items-center justify-between gap-4 pt-1">
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-400">
               Protégé contre le spam sans CAPTCHA.
             </p>
             <Button type="submit" disabled={submitting}>

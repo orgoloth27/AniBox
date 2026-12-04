@@ -10,6 +10,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "check:security": "node scripts/agency-check.mjs --security-only",
     "check:env": "node scripts/agency-check.mjs",
+    "test:audit": "playwright test tests/e2e/audit.spec.ts",
     "check:all": "npm run typecheck && npm run lint && npm run check:security && npm run build"
   },
   "dependencies": {
@@ -31,6 +32,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",

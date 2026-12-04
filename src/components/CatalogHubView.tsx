@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, BookOpen, ChevronRight, Film, Star } from "lucide-react";
 import type { MediaItem } from "@/lib/types";
@@ -183,12 +184,12 @@ export function CatalogHubView({
                     >
                       <div className="relative aspect-[2/3] w-full overflow-hidden bg-slate-900">
                         {item.coverUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
+                          <Image
                             src={item.coverUrl}
                             alt={`Affiche de ${item.titleDisplay}`}
-                            loading="lazy"
-                            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                            fill
+                            sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, (max-width: 1024px) 25vw, 20vw"
+                            className="object-cover transition duration-300 group-hover:scale-105"
                           />
                         ) : (
                           <div className="flex h-full w-full items-center justify-center text-xs text-slate-500">

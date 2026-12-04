@@ -29,6 +29,7 @@ const getCachedPublicProfile = cache(async (decodedUsername: string) => {
 export async function generateMetadata({
   params,
 }: ProfilePageProps): Promise<Metadata> {
+  await connection();
   const { username } = await params;
   const decoded = safeDecodeSegment(username);
   if (!decoded) {

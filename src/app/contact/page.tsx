@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, Mail } from "lucide-react";
+import { serializeJsonLd } from "@/lib/seo";
+import { buildBreadcrumbJsonLd } from "@/lib/seo-hubs";
 import { ContactForm } from "@/components/contact/ContactForm";
 
 export const metadata: Metadata = {
@@ -22,8 +24,17 @@ export const metadata: Metadata = {
 };
 
 export default function ContactPage() {
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd([
+    { name: "Accueil", path: "/" },
+    { name: "Contact", path: "/contact" },
+  ]);
+
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
+      />
       <div className="flex items-center justify-between">
         <Link
           href="/"
@@ -37,6 +48,16 @@ export default function ContactPage() {
           Contact
         </span>
       </div>
+
+      <header className="space-y-1">
+        <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+          Contacter l&apos;équipe AniBox
+        </h1>
+        <p className="text-sm text-slate-300">
+          Une suggestion, un bug à signaler ou une question sur tes données ?
+          Écris-nous directement ici.
+        </p>
+      </header>
 
       <ContactForm />
     </main>
