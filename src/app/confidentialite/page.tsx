@@ -16,6 +16,7 @@ export const metadata: Metadata = {
     description:
       "Politique de confidentialité et gestion des données personnelles (RGPD) sur AniBox.",
     url: "/confidentialite",
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "AniBox" }],
   },
   twitter: {
     card: "summary_large_image",

@@ -15,6 +15,7 @@ export const metadata: Metadata = {
     title: "Contact — AniBox",
     description: "Contacte l'équipe AniBox pour toute question ou suggestion.",
     url: "/contact",
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "AniBox" }],
   },
   twitter: {
     card: "summary_large_image",

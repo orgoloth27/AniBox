@@ -116,6 +116,19 @@ for (const route of ROUTES) {
         canonicalUrl.pathname === "" ? "/" : canonicalUrl.pathname;
       expect(normalizedCanonicalPath).toBe(route.canonicalPath);
 
+      const ogImage = await page
+        .locator('meta[property="og:image"]')
+        .getAttribute("content");
+      expect(ogImage, `meta og:image manquant sur ${route.path}`).toBeTruthy();
+
+      const twitterCard = await page
+        .locator('meta[name="twitter:card"]')
+        .getAttribute("content");
+      expect(
+        twitterCard,
+        `meta twitter:card manquant sur ${route.path}`
+      ).toBeTruthy();
+
       // 3. Single visible H1
       const visibleH1s = await page.locator("h1:visible").allTextContents();
       expect(
@@ -214,6 +227,179 @@ for (const route of ROUTES) {
     });
   });
 }
+
+test("Crawler liens internes & ancres (0 lien cassé)", async ({
+  page,
+  request,
+}) => {
+  const checkedPaths = new Set<string>();
+  let dynamicCheckedCount = 0;
+
+  for (const route of ROUTES) {
+    await page.goto(route.path, { waitUntil: "load" });
+
+    const { internalLinks, missingAnchors } = await page.evaluate(() => {
+      const anchors = Array.from(
+        document.querySelectorAll<HTMLAnchorElement>("a[href]")
+      );
+      const links: string[] = [];
+      const brokenHashes: string[] = [];
+
+      for (const a of anchors) {
+        const href = a.getAttribute("href")?.trim() || "";
+        if (!href || href.startsWith("mailto:") || href.startsWith("tel:")) {
+          continue;
+        }
+        if (href.startsWith("#")) {
+          const targetId = href.slice(1);
+          if (targetId && !document.getElementById(targetId)) {
+            brokenHashes.push(href);
+          }
+          continue;
+        }
+        if (href.startsWith("/") && !href.startsWith("//")) {
+          const pathOnly = href.split("#")[0] || "/";
+          links.push(pathOnly);
+        }
+      }
+      return { internalLinks: links, missingAnchors: brokenHashes };
+    });
+
+    expect(
+      missingAnchors,
+      `Ancres # introuvables sur ${route.path}`
+    ).toEqual([]);
+
+    for (const linkPath of internalLinks) {
+      if (checkedPaths.has(linkPath)) continue;
+      // Avoid hammering external AniList API by capping dynamic detail checks
+      if (linkPath.startsWith("/media/") || linkPath.startsWith("/u/")) {
+        if (dynamicCheckedCount >= 4) continue;
+        dynamicCheckedCount++;
+      }
+      checkedPaths.add(linkPath);
+      const res = await request.get(linkPath, { maxRedirects: 5 });
+      expect(
+        res.status(),
+        `Lien interne cassé "${linkPath}" trouvé depuis ${route.path}`
+      ).toBeLessThan(400);
+    }
+  }
+});
+
+test("E2E Contact (soumission mockée) + /api/health + /opengraph-image", async ({
+  page,
+  request,
+}) => {
+  // 1. Health endpoint
+  const healthRes = await request.get("/api/health");
+  expect(healthRes.status()).toBe(200);
+  const healthJson = (await healthRes.json()) as { ok?: boolean; db?: string };
+  expect(healthJson.ok).toBe(true);
+  expect(healthJson.db).toBe("ok");
+
+  // 2. OpenGraph card
+  const ogRes = await request.get("/opengraph-image");
+  expect(ogRes.status()).toBe(200);
+  expect(ogRes.headers()["content-type"]).toContain("image/png");
+
+  // 3. Contact form E2E flow with mocked API
+  await page.route("**/api/contact", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, string>;
+    expect(body.name).toBe("Claire Martin");
+    expect(body.email).toBe("claire@exemple.fr");
+    expect(body.website).toBe("");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ok: true }),
+    });
+  });
+
+  await page.goto("/contact", { waitUntil: "load" });
+  await page.fill("#contact-name", "Claire Martin");
+  await page.fill("#contact-email", "claire@exemple.fr");
+  await page.fill("#contact-subject", "Question AniBox");
+  await page.fill(
+    "#contact-message",
+    "Bonjour, je teste le formulaire de contact AniBox en E2E."
+  );
+  await page.getByRole("button", { name: /Envoyer/i }).click();
+  await expect(page.getByText("Message bien reçu !")).toBeVisible();
+});
+
+test("Budget Performance Core Web Vitals (CLS <= 0.1, LCP <= 2.5s, poids <= 2.5 Mo)", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as {
+      __cwv: { cls: number; lcp: number };
+    };
+    w.__cwv = { cls: 0, lcp: 0 };
+
+    try {
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          const shift = entry as PerformanceEntry & {
+            value?: number;
+            hadRecentInput?: boolean;
+          };
+          if (!shift.hadRecentInput && typeof shift.value === "number") {
+            w.__cwv.cls += shift.value;
+          }
+        }
+      }).observe({ type: "layout-shift", buffered: true });
+
+      new PerformanceObserver((list) => {
+        const entries = list.getEntries();
+        const last = entries[entries.length - 1];
+        if (last) w.__cwv.lcp = last.startTime;
+      }).observe({ type: "largest-contentful-paint", buffered: true });
+    } catch {
+      // Unsupported PerformanceObserver entry types
+    }
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/", { waitUntil: "load" });
+  await page.waitForTimeout(400);
+
+  const metrics = await page.evaluate(() => {
+    const w = window as unknown as { __cwv?: { cls: number; lcp: number } };
+    const navEntries = performance.getEntriesByType(
+      "navigation"
+    ) as PerformanceNavigationTiming[];
+    const resources = performance.getEntriesByType(
+      "resource"
+    ) as PerformanceResourceTiming[];
+    const navBytes = navEntries.reduce(
+      (sum, r) => sum + (r.transferSize || 0),
+      0
+    );
+    const resourceBytes = resources.reduce(
+      (sum, r) => sum + (r.transferSize || 0),
+      0
+    );
+    return {
+      cls: w.__cwv?.cls ?? 0,
+      lcp: w.__cwv?.lcp ?? 0,
+      totalTransferKb: Math.round((navBytes + resourceBytes) / 1024),
+    };
+  });
+
+  expect(metrics.cls, `CLS trop élevé : ${metrics.cls}`).toBeLessThanOrEqual(
+    0.1
+  );
+  expect(metrics.lcp, "LCP non mesuré (0 ms)").toBeGreaterThan(0);
+  expect(
+    metrics.lcp,
+    `LCP trop lent : ${Math.round(metrics.lcp)} ms`
+  ).toBeLessThanOrEqual(2500);
+  expect(
+    metrics.totalTransferKb,
+    `Poids page trop lourd : ${metrics.totalTransferKb} Ko`
+  ).toBeLessThanOrEqual(2560);
+});
 
 test("Page 404 personnalisée (statut 404, 0 px overflow mobile)", async ({
   page,

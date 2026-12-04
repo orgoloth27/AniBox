@@ -16,6 +16,7 @@ export const metadata: Metadata = {
     title: "Meilleurs mangas à lire — AniBox",
     description:
       "Explore les meilleurs mangas, manhwas et webtoons les mieux notés sur AniBox.",
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "AniBox" }],
   },
   twitter: {
     card: "summary_large_image",
