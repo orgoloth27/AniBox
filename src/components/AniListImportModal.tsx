@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { useModalA11y } from "@/hooks/useModalA11y";
 import {
   BookOpen,
   CheckCircle2,
@@ -40,14 +41,13 @@ export function AniListImportModal({
   const [overwriteExisting, setOverwriteExisting] = useState(false);
   const [preview, setPreview] = useState<PreviewData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !importing) onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, importing]);
+  const handleSafeClose = useCallback(() => {
+    if (!importing) onClose();
+  }, [importing, onClose]);
+
+  useModalA11y(true, handleSafeClose, dialogRef);
 
   const handleAnalyze = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -118,7 +118,11 @@ export function AniListImportModal({
         if (e.target === e.currentTarget && !importing) onClose();
       }}
     >
-      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-800 bg-[#1c2228] p-5 shadow-2xl sm:p-6">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-800 bg-[#1c2228] p-5 shadow-2xl focus:outline-none sm:p-6"
+      >
         <div className="mb-4 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2
@@ -137,7 +141,7 @@ export function AniListImportModal({
             onClick={onClose}
             disabled={importing}
             aria-label="Fermer"
-            className="shrink-0 rounded-full p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-40"
+            className="inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 shrink-0 items-center justify-center rounded-full p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-40"
           >
             <X className="h-4 w-4" />
           </button>
@@ -163,7 +167,7 @@ export function AniListImportModal({
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="ex. Josh"
                   disabled={loadingPreview || importing}
-                  className="w-full rounded-lg border border-slate-700 bg-[#14181c] py-2 pl-9 pr-3 text-sm text-white placeholder-slate-500 focus:border-[#00e054] focus:outline-none disabled:opacity-60"
+                  className="min-h-11 sm:min-h-9 w-full rounded-lg border border-slate-700 bg-[#14181c] py-2 pl-9 pr-3 text-base sm:text-sm text-white placeholder-slate-500 focus:border-[#00e054] focus:outline-none disabled:opacity-60"
                 />
               </div>
               <button

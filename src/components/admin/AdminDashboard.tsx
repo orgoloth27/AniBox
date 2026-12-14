@@ -298,12 +298,24 @@ export function AdminDashboard({
       }
       setSettings(data.settings);
       toast.success("Paramètres enregistrés et publiés sur le site !");
+    } catch {
+      toast.error("Erreur réseau lors de l'enregistrement des paramètres.");
     } finally {
       setSavingSettings(false);
     }
   }
 
   async function uploadBannerFile(file: File) {
+    if (/\.(heic|heif)$/i.test(file.name) || /image\/hei[cf]/i.test(file.type)) {
+      toast.error(
+        "Format HEIC/HEIF (iPhone) non supporté. Convertis l'image en JPG, PNG ou WebP avant l'envoi."
+      );
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("L'image dépasse la limite de 5 Mo.");
+      return;
+    }
     setUploadingImage(true);
     try {
       const formData = new FormData();
@@ -319,6 +331,8 @@ export function AdminDashboard({
       }
       setSettings((prev) => ({ ...prev, banner_image_url: data.url }));
       toast.success("Image uploadée dans Supabase Storage ! Pense à enregistrer.");
+    } catch {
+      toast.error("Erreur réseau pendant l'upload de l'image.");
     } finally {
       setUploadingImage(false);
     }

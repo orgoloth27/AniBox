@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useModalA11y } from "@/hooks/useModalA11y";
 import {
   Bookmark,
   Check,
@@ -108,6 +109,10 @@ export function LogModal({
     existingEntry?.rating ?? null
   );
   const [review, setReview] = useState<string>(existingEntry?.review ?? "");
+  const [submitting, setSubmitting] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useModalA11y(true, onClose, dialogRef);
 
   const maxEpisodes = getMaxReleasedEpisodes(detailedMedia);
   const maxVolumes =
@@ -144,14 +149,6 @@ export function LogModal({
     };
   }, [media.id]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   const handleStatusChange = (next: EntryStatus) => {
     setStatus(next);
     if (next === "COMPLETED") {
@@ -172,6 +169,8 @@ export function LogModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
     const now = new Date().toISOString();
     onSave({
       anilistId: detailedMedia.id,
@@ -202,7 +201,11 @@ export function LogModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#1c2228] shadow-2xl">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-800 bg-[#1c2228] shadow-2xl focus:outline-none"
+      >
         {/* Banner header */}
         <div className="relative h-28 w-full shrink-0 overflow-hidden bg-slate-900">
           {detailedMedia.bannerUrl ? (
@@ -220,7 +223,7 @@ export function LogModal({
             type="button"
             onClick={onClose}
             aria-label="Fermer"
-            className="absolute right-4 top-4 rounded-full bg-black/50 p-2 text-slate-300 transition hover:bg-black/80 hover:text-white"
+            className="absolute right-3 top-3 inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 items-center justify-center rounded-full bg-black/50 p-2 text-slate-300 transition hover:bg-black/80 hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -383,7 +386,7 @@ export function LogModal({
                     aria-label="Retirer un épisode"
                     disabled={progressEpisodes <= 0}
                     onClick={() => setProgressEpisodes((v) => Math.max(0, v - 1))}
-                    className="rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 items-center justify-center rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Minus className="h-4 w-4" />
                   </button>
@@ -398,7 +401,7 @@ export function LogModal({
                         clampProgress(Number(e.target.value) || 0, maxEpisodes)
                       )
                     }
-                    className="w-16 rounded-md border border-slate-700 bg-[#1c2228] px-2 py-1 text-center text-sm font-semibold text-white focus:border-[#00e054] focus:outline-none disabled:opacity-50 sm:w-20"
+                    className="min-h-11 sm:min-h-8 w-16 rounded-md border border-slate-700 bg-[#1c2228] px-2 py-1 text-center text-base sm:text-sm font-semibold text-white focus:border-[#00e054] focus:outline-none disabled:opacity-50 sm:w-20"
                   />
                   <button
                     type="button"
@@ -407,7 +410,7 @@ export function LogModal({
                     onClick={() =>
                       setProgressEpisodes((v) => clampProgress(v + 1, maxEpisodes))
                     }
-                    className="rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-[#00e054] hover:text-[#00e054] disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 items-center justify-center rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-[#00e054] hover:text-[#00e054] disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Plus className="h-4 w-4" />
                   </button>
@@ -423,7 +426,7 @@ export function LogModal({
                       aria-label="Retirer un tome"
                       disabled={progressVolumes <= 0}
                       onClick={() => setProgressVolumes((v) => Math.max(0, v - 1))}
-                      className="rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 items-center justify-center rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Minus className="h-3.5 w-3.5" />
                     </button>
@@ -438,7 +441,7 @@ export function LogModal({
                           clampProgress(Number(e.target.value) || 0, maxVolumes)
                         )
                       }
-                      className="w-16 rounded-md border border-slate-700 bg-[#1c2228] px-2 py-1 text-center text-sm font-semibold text-white focus:border-[#00e054] focus:outline-none disabled:opacity-50"
+                      className="min-h-11 sm:min-h-8 w-16 rounded-md border border-slate-700 bg-[#1c2228] px-2 py-1 text-center text-base sm:text-sm font-semibold text-white focus:border-[#00e054] focus:outline-none disabled:opacity-50"
                     />
                     <button
                       type="button"
@@ -447,7 +450,7 @@ export function LogModal({
                       onClick={() =>
                         setProgressVolumes((v) => clampProgress(v + 1, maxVolumes))
                       }
-                      className="rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-[#00e054] hover:text-[#00e054] disabled:cursor-not-allowed disabled:opacity-40"
+                      className="inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 items-center justify-center rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-[#00e054] hover:text-[#00e054] disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Plus className="h-3.5 w-3.5" />
                     </button>
@@ -462,7 +465,7 @@ export function LogModal({
                       aria-label="Retirer un chapitre"
                       disabled={progressChapters <= 0}
                       onClick={() => setProgressChapters((v) => Math.max(0, v - 1))}
-                      className="rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 items-center justify-center rounded-md border border-slate-700 bg-[#1c2228] p-1.5 text-slate-300 hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Minus className="h-3.5 w-3.5" />
                     </button>
@@ -477,7 +480,7 @@ export function LogModal({
                           clampProgress(Number(e.target.value) || 0, maxChapters)
                         )
                       }
-                      className="w-16 rounded-md border border-slate-700 bg-[#1c2228] px-2 py-1 text-center text-sm font-semibold text-white focus:border-[#00e054] focus:outline-none disabled:opacity-50"
+                      className="min-h-11 sm:min-h-8 w-16 rounded-md border border-slate-700 bg-[#1c2228] px-2 py-1 text-center text-base sm:text-sm font-semibold text-white focus:border-[#00e054] focus:outline-none disabled:opacity-50"
                     />
                     <button
                       type="button"
@@ -519,7 +522,7 @@ export function LogModal({
               value={review}
               onChange={(e) => setReview(e.target.value)}
               placeholder="Un arc incroyable, fin de saison mémorable..."
-              className="w-full rounded-xl border border-slate-700 bg-[#14181c] p-3 text-sm text-white placeholder-slate-500 focus:border-[#00e054] focus:outline-none"
+              className="w-full rounded-xl border border-slate-700 bg-[#14181c] p-3 text-base sm:text-sm text-white placeholder-slate-500 focus:border-[#00e054] focus:outline-none"
             />
           </div>
 
@@ -542,8 +545,13 @@ export function LogModal({
             {existingEntry ? (
               <button
                 type="button"
-                onClick={() => onDelete(detailedMedia.id)}
-                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-rose-400 transition hover:bg-rose-500/10"
+                disabled={submitting}
+                onClick={() => {
+                  if (submitting) return;
+                  setSubmitting(true);
+                  onDelete(detailedMedia.id);
+                }}
+                className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-rose-400 transition hover:bg-rose-500/10 disabled:opacity-50"
               >
                 <Trash2 className="h-4 w-4" />
                 Retirer de ma liste
@@ -555,14 +563,16 @@ export function LogModal({
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                disabled={submitting}
                 onClick={onClose}
-                className="rounded-lg border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800"
+                className="min-h-11 sm:min-h-9 rounded-lg border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800 disabled:opacity-50"
               >
                 Annuler
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-[#00e054] px-5 py-2 text-xs font-bold text-[#14181c] transition hover:bg-[#19f06a]"
+                disabled={submitting}
+                className="min-h-11 sm:min-h-9 rounded-lg bg-[#00e054] px-5 py-2 text-xs font-bold text-[#14181c] transition hover:bg-[#19f06a] disabled:opacity-60"
               >
                 Enregistrer
               </button>

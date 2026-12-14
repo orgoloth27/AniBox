@@ -60,7 +60,7 @@ export function MembersDirectoryClient({
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 transition hover:text-white"
+            className="inline-flex min-h-11 sm:min-h-8 items-center gap-1.5 text-xs font-medium text-slate-300 transition hover:text-white"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Retour sur AniBox
@@ -92,7 +92,7 @@ export function MembersDirectoryClient({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Rechercher un @pseudo..."
               aria-label="Rechercher un membre par pseudo"
-              className="w-full rounded-xl border border-slate-700 bg-[#1c2228] py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-400 transition focus:border-[#00e054] focus:outline-none"
+              className="min-h-11 w-full rounded-xl border border-slate-700 bg-[#1c2228] py-2.5 pl-10 pr-4 text-base sm:text-sm text-white placeholder-slate-400 transition focus:border-[#00e054] focus:outline-none"
             />
           </div>
         </div>
@@ -149,28 +149,34 @@ export function MembersDirectoryClient({
                     )}
                   </div>
 
-                  {/* 4-poster preview strip */}
-                  <div className="mt-4 grid grid-cols-4 gap-2">
-                    {[0, 1, 2, 3].map((slot) => {
-                      const cover = member.previewCovers[slot];
-                      return cover ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          key={slot}
-                          src={cover}
-                          alt=""
-                          aria-hidden="true"
-                          loading="lazy"
-                          className="aspect-[2/3] w-full rounded-md object-cover bg-slate-900"
-                        />
-                      ) : (
-                        <div
-                          key={slot}
-                          className="aspect-[2/3] w-full rounded-md border border-slate-800/80 bg-[#14181c]/70"
-                        />
-                      );
-                    })}
-                  </div>
+                  {/* 4-poster preview strip (or explicit empty state when 0 entries) */}
+                  {member.previewCovers.length > 0 ? (
+                    <div className="mt-4 grid grid-cols-4 gap-2">
+                      {[0, 1, 2, 3].map((slot) => {
+                        const cover = member.previewCovers[slot];
+                        return cover ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            key={slot}
+                            src={cover}
+                            alt=""
+                            aria-hidden="true"
+                            loading="lazy"
+                            className="aspect-[2/3] w-full rounded-md object-cover bg-slate-900"
+                          />
+                        ) : (
+                          <div
+                            key={slot}
+                            className="aspect-[2/3] w-full rounded-md border border-slate-800/80 bg-[#14181c]/70"
+                          />
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="mt-4 flex min-h-20 items-center justify-center rounded-xl border border-dashed border-slate-800 bg-[#14181c]/50 px-3 py-4 text-center text-xs text-slate-400">
+                      Aucun titre enregistré pour le moment
+                    </div>
+                  )}
                 </Link>
               );
             })}

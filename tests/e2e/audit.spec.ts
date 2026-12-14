@@ -298,10 +298,19 @@ test("E2E Contact (soumission mockée) + /api/health + /opengraph-image", async 
   expect(healthJson.ok).toBe(true);
   expect(healthJson.db).toBe("ok");
 
-  // 2. OpenGraph card
-  const ogRes = await request.get("/opengraph-image");
-  expect(ogRes.status()).toBe(200);
-  expect(ogRes.headers()["content-type"]).toContain("image/png");
+  // 2. Generated brand icons & OpenGraph card (WhatsApp/LinkedIn < 300 Ko)
+  for (const assetPath of ["/icon", "/apple-icon", "/opengraph-image"]) {
+    const assetRes = await request.get(assetPath);
+    expect(assetRes.status(), `Asset manquant : ${assetPath}`).toBe(200);
+    expect(assetRes.headers()["content-type"]).toContain("image/png");
+    if (assetPath === "/opengraph-image") {
+      const body = await assetRes.body();
+      expect(
+        body.byteLength,
+        `opengraph-image trop lourd pour WhatsApp/LinkedIn (${Math.round(body.byteLength / 1024)} Ko)`
+      ).toBeLessThan(300 * 1024);
+    }
+  }
 
   // 3. Contact form E2E flow with mocked API
   await page.route("**/api/contact", async (route) => {
@@ -326,6 +335,39 @@ test("E2E Contact (soumission mockée) + /api/health + /opengraph-image", async 
   );
   await page.getByRole("button", { name: /Envoyer/i }).click();
   await expect(page.getByText("Message bien reçu !")).toBeVisible();
+
+  // Mobile iOS Safari anti auto-zoom check (inputs/selects/textareas >= 16px on 390px)
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const formPath of ["/", "/contact", "/membres"]) {
+    await page.goto(formPath, { waitUntil: "load" });
+    const smallInputs = await page.evaluate(() => {
+      const fields = Array.from(
+        document.querySelectorAll<HTMLElement>("input, textarea, select")
+      );
+      return fields
+        .filter((el) => {
+          const style = window.getComputedStyle(el);
+          const rect = el.getBoundingClientRect();
+          if (
+            style.display === "none" ||
+            style.visibility === "hidden" ||
+            rect.width === 0 ||
+            rect.height === 0
+          ) {
+            return false;
+          }
+          if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio" || el.type === "hidden")) {
+            return false;
+          }
+          return parseFloat(style.fontSize) < 16;
+        })
+        .map((el) => `${el.tagName}#${el.id || el.getAttribute("aria-label") || "unnamed"} (${window.getComputedStyle(el).fontSize})`);
+    });
+    expect(
+      smallInputs,
+      `Champs < 16px sur mobile (${formPath}) — risque zoom auto Safari iOS`
+    ).toEqual([]);
+  }
 });
 
 test("Budget Performance Core Web Vitals (CLS <= 0.1, LCP <= 2.5s, poids <= 2.5 Mo)", async ({

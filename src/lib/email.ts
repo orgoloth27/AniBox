@@ -70,8 +70,10 @@ export async function sendContactNotificationEmail(input: {
   const from = process.env.RESEND_FROM_EMAIL || "AniBox <onboarding@resend.dev>";
 
   if (!apiKey || !to) {
-    console.info(
-      `[Resend dev fallback] Contact notification skipped (RESEND_API_KEY or ADMIN_CONTACT_EMAIL missing) from ${parsed.email}`
+    const logFn =
+      process.env.NODE_ENV === "production" ? console.warn : console.info;
+    logFn(
+      `[Resend fallback] Contact notification skipped (RESEND_API_KEY or ADMIN_CONTACT_EMAIL missing) from ${parsed.email}`
     );
     return { sent: false, reason: "missing_config" as const };
   }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useModalA11y } from "@/hooks/useModalA11y";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion, MotionConfig } from "motion/react";
@@ -126,6 +127,7 @@ export function PublicProfileClient({
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("ALL");
 
   const [showEditModal, setShowEditModal] = useState(false);
+  const editDialogRef = useRef<HTMLDivElement>(null);
   const [draftUsername, setDraftUsername] = useState(profile.username);
   const [draftBio, setDraftBio] = useState(profile.bio ?? "");
   const [draftPublic, setDraftPublic] = useState(profile.isPublic);
@@ -225,6 +227,12 @@ export function PublicProfileClient({
     },
     [viewerSignedIn, profile.isOwner, router]
   );
+
+  const handleCloseEditModal = useCallback(() => {
+    if (!saving) setShowEditModal(false);
+  }, [saving]);
+
+  useModalA11y(showEditModal, handleCloseEditModal, editDialogRef);
 
   const handleOpenLogModal = (entry: PublicProfileEntry) => {
     setSelectedMedia(toMediaItem(entry));
@@ -1002,7 +1010,9 @@ export function PublicProfileClient({
             onClick={() => !saving && setShowEditModal(false)}
           >
             <div
-              className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#1c2228] p-6 shadow-2xl"
+              ref={editDialogRef}
+              tabIndex={-1}
+              className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#1c2228] p-6 shadow-2xl focus:outline-none"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between">
@@ -1017,7 +1027,7 @@ export function PublicProfileClient({
                   disabled={saving}
                   onClick={() => setShowEditModal(false)}
                   aria-label="Fermer"
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  className="inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 items-center justify-center rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -1044,7 +1054,7 @@ export function PublicProfileClient({
                       pattern="[a-zA-Z0-9_-]+"
                       value={draftUsername}
                       onChange={(e) => setDraftUsername(e.target.value)}
-                      className="w-full rounded-xl border border-slate-700 bg-[#14181c] py-2 pl-7 pr-3 text-sm text-white focus:border-[#00e054] focus:outline-none"
+                      className="min-h-11 sm:min-h-9 w-full rounded-xl border border-slate-700 bg-[#14181c] py-2 pl-7 pr-3 text-base sm:text-sm text-white focus:border-[#00e054] focus:outline-none"
                     />
                   </div>
                   <p className="mt-1 text-[11px] text-slate-400">
@@ -1071,7 +1081,7 @@ export function PublicProfileClient({
                     value={draftBio}
                     onChange={(e) => setDraftBio(e.target.value)}
                     placeholder="Fan de shonen, seinen et de cinéma japonais..."
-                    className="w-full resize-none rounded-xl border border-slate-700 bg-[#14181c] p-3 text-sm text-white placeholder-slate-400 focus:border-[#00e054] focus:outline-none"
+                    className="w-full resize-none rounded-xl border border-slate-700 bg-[#14181c] p-3 text-base sm:text-sm text-white placeholder-slate-400 focus:border-[#00e054] focus:outline-none"
                   />
                 </div>
 

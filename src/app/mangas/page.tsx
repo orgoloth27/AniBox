@@ -33,7 +33,7 @@ async function getTopMangas() {
       type: "MANGA",
       sort: "POPULARITY_DESC",
       page: 1,
-      perPage: 25,
+      perPage: 20,
     });
     cacheLife("hours");
     return res.items;

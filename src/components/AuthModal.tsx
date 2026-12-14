@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowLeft, Database, Loader2, Lock, Mail, User, X } from "lucide-react";
+import { useModalA11y } from "@/hooks/useModalA11y";
 import {
   createSupabaseBrowserClient,
   isSupabaseConfigured,
@@ -22,6 +23,9 @@ export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
   const [oauthLoading, setOauthLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useModalA11y(true, onClose, dialogRef);
 
   const handleGoogleSignIn = async () => {
     setError(null);
@@ -50,16 +54,9 @@ export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
     }
   };
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || oauthLoading) return;
     setError(null);
     setInfo(null);
 
@@ -146,7 +143,11 @@ export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#1c2228] p-6 shadow-2xl">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#1c2228] p-6 shadow-2xl focus:outline-none"
+      >
         <div className="mb-5 flex items-center justify-between">
           <div>
             <h2 id="auth-modal-title" className="text-lg font-bold text-white">
@@ -158,7 +159,7 @@ export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
             type="button"
             onClick={onClose}
             aria-label="Fermer"
-            className="rounded-full p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="inline-flex min-h-11 min-w-11 sm:min-h-8 sm:min-w-8 items-center justify-center rounded-full p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -323,7 +324,7 @@ export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="Ex. LuffyDev"
-                      className="w-full rounded-lg border border-slate-700 bg-[#14181c] py-2 pl-9 pr-3 text-sm text-white placeholder-slate-500 focus:border-[#00e054] focus:outline-none"
+                      className="min-h-11 sm:min-h-9 w-full rounded-lg border border-slate-700 bg-[#14181c] py-2 pl-9 pr-3 text-base sm:text-sm text-white placeholder-slate-500 focus:border-[#00e054] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -345,7 +346,7 @@ export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="toi@exemple.fr"
-                    className="w-full rounded-lg border border-slate-700 bg-[#14181c] py-2 pl-9 pr-3 text-sm text-white placeholder-slate-500 focus:border-[#00e054] focus:outline-none"
+                    className="min-h-11 sm:min-h-9 w-full rounded-lg border border-slate-700 bg-[#14181c] py-2 pl-9 pr-3 text-base sm:text-sm text-white placeholder-slate-500 focus:border-[#00e054] focus:outline-none"
                   />
                 </div>
               </div>
@@ -383,7 +384,7 @@ export function AuthModal({ onClose, onAuthSuccess }: AuthModalProps) {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="6 caractères minimum"
-                      className="w-full rounded-lg border border-slate-700 bg-[#14181c] py-2 pl-9 pr-3 text-sm text-white placeholder-slate-500 focus:border-[#00e054] focus:outline-none"
+                      className="min-h-11 sm:min-h-9 w-full rounded-lg border border-slate-700 bg-[#14181c] py-2 pl-9 pr-3 text-base sm:text-sm text-white placeholder-slate-500 focus:border-[#00e054] focus:outline-none"
                     />
                   </div>
                 </div>

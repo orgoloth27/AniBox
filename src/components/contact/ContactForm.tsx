@@ -23,10 +23,12 @@ export function ContactForm() {
   const [website, setWebsite] = useState(""); // Honeypot
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [emailDelivered, setEmailDelivered] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg(null);
     setSubmitting(true);
 
@@ -48,6 +50,7 @@ export function ContactForm() {
         return;
       }
 
+      setEmailDelivered(data?.emailSent !== false);
       setSubmitted(true);
       setName("");
       setEmail("");
@@ -76,8 +79,9 @@ export function ContactForm() {
               Message bien reçu !
             </h2>
             <p className="max-w-md text-sm text-slate-400">
-              Merci pour ton message. Il a été enregistré et transmis à
-              l&apos;administrateur.
+              {emailDelivered
+                ? "Merci pour ton message. Il a été enregistré et transmis à l'administrateur."
+                : "Merci pour ton message. Il a bien été enregistré dans la boîte de réception de l'administrateur."}
             </p>
           </div>
           <Button

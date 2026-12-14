@@ -55,7 +55,7 @@ async function getGenreItems(anilistGenre: string) {
       genre: anilistGenre,
       sort: "POPULARITY_DESC",
       page: 1,
-      perPage: 25,
+      perPage: 20,
     });
     cacheLife("hours");
     return res.items;

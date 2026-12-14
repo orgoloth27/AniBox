@@ -57,7 +57,7 @@ export function StarRatingInput({ value, onChange }: StarRatingInputProps) {
         onChange={(e) =>
           onChange(e.target.value ? Number(e.target.value) : null)
         }
-        className="ml-2 rounded-md border border-slate-700 bg-[#14181c] px-2 py-1 text-xs text-slate-300 focus:border-[#00e054] focus:outline-none"
+        className="ml-2 min-h-11 sm:min-h-8 rounded-md border border-slate-700 bg-[#14181c] px-2.5 py-1.5 text-base sm:text-xs text-slate-300 focus:border-[#00e054] focus:outline-none"
       >
         <option value="">Sans note</option>
         {HALF_STEPS.map((step) => (
