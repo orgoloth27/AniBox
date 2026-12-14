@@ -11,6 +11,7 @@
     "check:security": "node scripts/agency-check.mjs --security-only",
     "check:env": "node scripts/agency-check.mjs",
     "test:audit": "playwright test tests/e2e/audit.spec.ts",
+    "test:flows": "e2e run --strict-cache",
     "check:all": "npm run typecheck && npm run lint && npm run check:security && npm run build"
   },
   "dependencies": {
@@ -34,11 +35,13 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
+    "@e2e-dev/web": "^0.17.2",
     "@playwright/test": "^1.65.2",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "e2e": "^0.26.1",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",

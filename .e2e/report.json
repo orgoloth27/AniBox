@@ -1,0 +1,691 @@
+{
+  "schemaVersion": "report-1",
+  "run": {
+    "id": "01a27571-b787-7b37-9b05-d1ec394e02ae",
+    "specVersion": "0.1",
+    "runner": {
+      "name": "e2e",
+      "version": "0.26.1"
+    },
+    "status": "passed",
+    "exitCode": 0,
+    "startedAt": "2026-12-14T16:45:17.704Z",
+    "finishedAt": "2026-12-14T16:45:24.361Z",
+    "durationMs": 6657,
+    "project": {
+      "id": "anibox",
+      "configDigest": "84da15f642ea51d7c9ede8078764e1219c713e7795b62140022d75efe61cea96"
+    },
+    "environment": {
+      "ci": false,
+      "trustNoticeShown": false,
+      "os": "win32 10.0.26300",
+      "arch": "x64",
+      "runtime": "node v25.1.0"
+    },
+    "targets": [
+      {
+        "id": "web",
+        "index": 0,
+        "platform": "web",
+        "baseOrigin": "https://anibox-xi.vercel.app",
+        "environment": "production",
+        "engine": {
+          "name": "web",
+          "version": "0.17.2",
+          "spiVersion": 1
+        },
+        "capabilities": [
+          "actions",
+          "artifacts",
+          "browser",
+          "computed-style",
+          "keyboard",
+          "location",
+          "observation",
+          "pointer",
+          "state",
+          "viewport-intersection"
+        ],
+        "artifactCapabilities": [
+          "screenshot",
+          "video"
+        ],
+        "stateCapability": true
+      }
+    ],
+    "serialGroups": [],
+    "results": [
+      {
+        "id": "2a6a0e7f797e33da86f46e794f46ffa75760158f6ac29074cd560b2c4d84ef86",
+        "testId": "tests/flows/anibox.e2e.ts::recherche%20partielle%20%27overg%27%20retourne%20Overgeared",
+        "kind": "test",
+        "declarationIndex": 0,
+        "titlePath": [
+          "recherche partielle 'overg' retourne Overgeared"
+        ],
+        "file": "tests/flows/anibox.e2e.ts",
+        "source": {
+          "file": "tests/flows/anibox.e2e.ts",
+          "line": 4,
+          "column": 1
+        },
+        "targetId": "web",
+        "platform": "web",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": true,
+        "status": "passed",
+        "attempts": [
+          {
+            "id": "01a27571-c100-7d19-b1d9-cef2999085a6",
+            "index": 0,
+            "status": "passed",
+            "startedAt": "2026-12-14T16:45:18.976Z",
+            "durationMs": 2435,
+            "artifacts": [],
+            "secondaryErrors": [],
+            "cleanup": "complete",
+            "environment": {
+              "browser": "chromium 159.0.8154.6",
+              "user agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36"
+            },
+            "steps": [
+              {
+                "id": "01a27571-c100-7d19-b1d9-cef2999085a6:0",
+                "index": 0,
+                "kind": "app",
+                "api": "app.open",
+                "label": "/",
+                "status": "passed",
+                "startedAt": "2026-12-14T16:45:19.965Z",
+                "durationMs": 894,
+                "events": [
+                  {
+                    "kind": "navigation",
+                    "startedAt": "2026-12-14T16:45:20.629Z",
+                    "durationMs": 0,
+                    "status": "passed",
+                    "detail": "navigated to https://anibox-xi.vercel.app/"
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "https://anibox-xi.vercel.app/",
+                  "nodes": 264,
+                  "changes": []
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a27571-c100-7d19-b1d9-cef2999085a6:1",
+                "index": 1,
+                "kind": "assertion",
+                "api": "expect.toBeVisible",
+                "label": "locator(\"input[type=\\\"search\\\"]\").first()",
+                "status": "passed",
+                "startedAt": "2026-12-14T16:45:20.883Z",
+                "durationMs": 154,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "expect",
+                    "startedAt": "2026-12-14T16:45:20.884Z",
+                    "durationMs": 153,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a27571-c100-7d19-b1d9-cef2999085a6:2",
+                "index": 2,
+                "kind": "locator",
+                "api": "locator.fill",
+                "label": "locator(\"input[type=\\\"search\\\"]\").first()",
+                "status": "passed",
+                "startedAt": "2026-12-14T16:45:21.038Z",
+                "durationMs": 321,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "fill",
+                    "startedAt": "2026-12-14T16:45:21.038Z",
+                    "durationMs": 321,
+                    "status": "passed",
+                    "detail": "fill searchbox \"Rechercher un animé ou un manga (ex. On…\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "https://anibox-xi.vercel.app/",
+                  "nodes": 266,
+                  "since": 0,
+                  "changes": [
+                    "added button \"Connexion\"",
+                    "added text=\"Annonce\"",
+                    "added text=\"On se lance, partage ou alors on va te retrouver\"",
+                    "changed searchbox \"Rechercher un animé ou un manga (ex. One Piece, Bleach, Berserk)...\" value=\"overg\" (was: searchbox \"Rechercher un animé ou un manga (ex. One Piece, Bleach, Berserk)...\")",
+                    "removed box"
+                  ]
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a27571-c100-7d19-b1d9-cef2999085a6:3",
+                "index": 3,
+                "kind": "assertion",
+                "api": "expect.toBeVisible",
+                "label": "locator(\"text=Overgeared\").first()",
+                "status": "passed",
+                "startedAt": "2026-12-14T16:45:21.369Z",
+                "durationMs": 22,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "expect",
+                    "startedAt": "2026-12-14T16:45:21.369Z",
+                    "durationMs": 22,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "12aba0f4f9af743594eb68aeebc047edd64eefe4a1e76c4a8cc73729a6637b02",
+        "testId": "tests/flows/anibox.e2e.ts::ouverture%20modale%20fiche%20m%C3%A9dia%20et%20fermeture%20par%20Escape",
+        "kind": "test",
+        "declarationIndex": 1,
+        "titlePath": [
+          "ouverture modale fiche média et fermeture par Escape"
+        ],
+        "file": "tests/flows/anibox.e2e.ts",
+        "source": {
+          "file": "tests/flows/anibox.e2e.ts",
+          "line": 17,
+          "column": 1
+        },
+        "targetId": "web",
+        "platform": "web",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": true,
+        "status": "passed",
+        "attempts": [
+          {
+            "id": "01a27571-ca86-7b46-9127-d612e1859307",
+            "index": 0,
+            "status": "passed",
+            "startedAt": "2026-12-14T16:45:21.414Z",
+            "durationMs": 1629,
+            "artifacts": [],
+            "secondaryErrors": [],
+            "cleanup": "complete",
+            "environment": {
+              "browser": "chromium 159.0.8154.6",
+              "user agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36"
+            },
+            "steps": [
+              {
+                "id": "01a27571-ca86-7b46-9127-d612e1859307:0",
+                "index": 0,
+                "kind": "app",
+                "api": "app.open",
+                "label": "/",
+                "status": "passed",
+                "startedAt": "2026-12-14T16:45:21.433Z",
+                "durationMs": 1131,
+                "events": [],
+                "artifacts": [],
+                "screen": {
+                  "location": "https://anibox-xi.vercel.app/",
+                  "nodes": 266,
+                  "changes": []
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a27571-ca86-7b46-9127-d612e1859307:1",
+                "index": 1,
+                "kind": "assertion",
+                "api": "expect.toBeVisible",
+                "label": "locator(\"article\").first()",
+                "status": "passed",
+                "startedAt": "2026-12-14T16:45:22.570Z",
+                "durationMs": 91,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "expect",
+                    "startedAt": "2026-12-14T16:45:22.570Z",
+                    "durationMs": 91,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a27571-ca86-7b46-9127-d612e1859307:2",
+                "index": 2,
+                "kind": "locator",
+                "api": "locator.click",
+                "label": "locator(\"article\").first()",
+                "status": "passed",
+                "startedAt": "2026-12-14T16:45:22.662Z",
+                "durationMs": 245,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "tap",
+                    "startedAt": "2026-12-14T16:45:22.662Z",
+                    "durationMs": 245,
+                    "status": "passed",
+                    "detail": "tap article \"ANIMÉ Overgeared 2026 • 12 ép. Fiche\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "https://anibox-xi.vercel.app/",
+                  "nodes": 318,
+                  "since": 0,
+                  "changes": [
+                    "added dialog \"Overgeared\"",
+                    "added box",
+                    "added button \"Fermer\"",
+                    "added image \"Overgeared\"",
+                    "added text=\"Animé\"",
+                    "added text=\"ONA\"",
+                    "added text=\"2026\"",
+                    "added text=\"AniList 80%\"",
+                    "added heading \"Overgeared\"",
+                    "added text=\"Tempal: Item no Chikara\"",
+                    "added text=\"Chargement des saisons liées...\"",
+                    "added text=\"Statut\""
+                  ],
+                  "more": 40
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a27571-ca86-7b46-9127-d612e1859307:3",
+                "index": 3,
+                "kind": "assertion",
+                "api": "expect.toBeVisible",
+                "label": "locator(\"[role=\\\"dialog\\\"]\")",
+                "status": "passed",
+                "startedAt": "2026-12-14T16:45:22.913Z",
+                "durationMs": 65,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "expect",
+                    "startedAt": "2026-12-14T16:45:22.913Z",
+                    "durationMs": 65,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a27571-ca86-7b46-9127-d612e1859307:4",
+                "index": 4,
+                "kind": "resource",
+                "api": "browser.keyboard.press",
+                "label": "Escape",
+                "status": "passed",
+                "startedAt": "2026-12-14T16:45:22.979Z",
+                "durationMs": 26,
+                "events": [],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a27571-ca86-7b46-9127-d612e1859307:5",
+                "index": 5,
+                "kind": "assertion",
+                "api": "expect.toBeHidden",
+                "label": "locator(\"[role=\\\"dialog\\\"]\")",
+                "status": "passed",
+                "startedAt": "2026-12-14T16:45:23.005Z",
+                "durationMs": 26,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "expect",
+                    "startedAt": "2026-12-14T16:45:23.006Z",
+                    "durationMs": 25,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "623b22576e23331c5499f04d25e10c9c61f999c61ee32b8fc6778d87905230c9",
+        "testId": "tests/flows/anibox.e2e.ts::navigation%20catalogue%20%2Fanimes%20et%20page%20%2Fcontact",
+        "kind": "test",
+        "declarationIndex": 2,
+        "titlePath": [
+          "navigation catalogue /animes et page /contact"
+        ],
+        "file": "tests/flows/anibox.e2e.ts",
+        "source": {
+          "file": "tests/flows/anibox.e2e.ts",
+          "line": 32,
+          "column": 1
+        },
+        "targetId": "web",
+        "platform": "web",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": true,
+        "status": "passed",
+        "attempts": [
+          {
+            "id": "01a27571-d0e4-74e4-9fce-9c909589ee74",
+            "index": 0,
+            "status": "passed",
+            "startedAt": "2026-12-14T16:45:23.044Z",
+            "durationMs": 1207,
+            "artifacts": [],
+            "secondaryErrors": [],
+            "cleanup": "complete",
+            "environment": {
+              "browser": "chromium 159.0.8154.6",
+              "user agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36"
+            },
+            "steps": [
+              {
+                "id": "01a27571-d0e4-74e4-9fce-9c909589ee74:0",
+                "index": 0,
+                "kind": "app",
+                "api": "app.open",
+                "label": "/animes",
+                "status": "passed",
+                "startedAt": "2026-12-14T16:45:23.058Z",
+                "durationMs": 702,
+                "events": [
+                  {
+                    "kind": "navigation",
+                    "startedAt": "2026-12-14T16:45:23.658Z",
+                    "durationMs": 0,
+                    "status": "passed",
+                    "detail": "navigated to https://anibox-xi.vercel.app/animes"
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "https://anibox-xi.vercel.app/animes",
+                  "nodes": 192,
+                  "changes": []
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a27571-d0e4-74e4-9fce-9c909589ee74:1",
+                "index": 1,
+                "kind": "assertion",
+                "api": "expect.toBeVisible",
+                "label": "locator(\"h1\")",
+                "status": "passed",
+                "startedAt": "2026-12-14T16:45:23.770Z",
+                "durationMs": 106,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "expect",
+                    "startedAt": "2026-12-14T16:45:23.773Z",
+                    "durationMs": 104,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a27571-d0e4-74e4-9fce-9c909589ee74:2",
+                "index": 2,
+                "kind": "app",
+                "api": "app.open",
+                "label": "/contact",
+                "status": "passed",
+                "startedAt": "2026-12-14T16:45:23.878Z",
+                "durationMs": 222,
+                "events": [],
+                "artifacts": [],
+                "screen": {
+                  "location": "https://anibox-xi.vercel.app/contact",
+                  "nodes": 18,
+                  "since": 0,
+                  "changes": [
+                    "changed document \"Contact — AniBox\" (was: document \"Meilleurs animés à voir — Top & tendances — AniBox\")",
+                    "added link \"Retour à AniBox\" href=\"/\"",
+                    "added text=\"Contact\"",
+                    "added heading \"Contacter l'équipe AniBox\"",
+                    "added text=\"Une suggestion, un bug à signaler ou une question sur tes données ? Écris-nous directement ici.\"",
+                    "added heading \"Nous contacter\"",
+                    "added text=\"Une question, une suggestion ou un bug à signaler ? Écris-nous ci-dessous.\"",
+                    "added text=\"Nom *\"",
+                    "added textbox \"Nom *\"",
+                    "added text=\"Email *\"",
+                    "added textbox \"Email *\"",
+                    "added text=\"Sujet\""
+                  ],
+                  "more": 195
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a27571-d0e4-74e4-9fce-9c909589ee74:3",
+                "index": 3,
+                "kind": "assertion",
+                "api": "expect.toContainText",
+                "label": "locator(\"h1\")",
+                "status": "passed",
+                "startedAt": "2026-12-14T16:45:24.102Z",
+                "durationMs": 105,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "expect",
+                    "startedAt": "2026-12-14T16:45:24.102Z",
+                    "durationMs": 105,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a27571-d0e4-74e4-9fce-9c909589ee74:4",
+                "index": 4,
+                "kind": "assertion",
+                "api": "expect.toBeVisible",
+                "label": "locator(\"#contact-name\")",
+                "status": "passed",
+                "startedAt": "2026-12-14T16:45:24.207Z",
+                "durationMs": 11,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "expect",
+                    "startedAt": "2026-12-14T16:45:24.208Z",
+                    "durationMs": 11,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a27571-d0e4-74e4-9fce-9c909589ee74:5",
+                "index": 5,
+                "kind": "assertion",
+                "api": "expect.toBeVisible",
+                "label": "locator(\"#contact-email\")",
+                "status": "passed",
+                "startedAt": "2026-12-14T16:45:24.220Z",
+                "durationMs": 9,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "expect",
+                    "startedAt": "2026-12-14T16:45:24.220Z",
+                    "durationMs": 9,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a27571-d0e4-74e4-9fce-9c909589ee74:6",
+                "index": 6,
+                "kind": "assertion",
+                "api": "expect.toBeVisible",
+                "label": "locator(\"#contact-message\")",
+                "status": "passed",
+                "startedAt": "2026-12-14T16:45:24.230Z",
+                "durationMs": 10,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "expect",
+                    "startedAt": "2026-12-14T16:45:24.230Z",
+                    "durationMs": 10,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "errors": [],
+    "summary": {
+      "discovered": 3,
+      "selected": 3,
+      "executed": 3,
+      "passed": 3,
+      "failed": 0,
+      "interrupted": 0,
+      "flaky": 0,
+      "skipped": 0
+    },
+    "limits": {
+      "maxAgentContextBytes": 16384,
+      "maxLedgerBytes": 8192,
+      "maxObservationBytes": 262144,
+      "maxEventsPerStep": 1000,
+      "maxModelTokensPerCall": 64000
+    },
+    "usage": {
+      "discoveredResults": 3,
+      "maxAgentContextBytes": 0,
+      "maxLedgerBytes": 0,
+      "maxObservationBytes": 0,
+      "artifactBytes": 0,
+      "downloads": 0,
+      "events": 14,
+      "modelTokens": 0,
+      "maxModelCallsInStep": 0,
+      "maxActionStepsInStep": 0
+    }
+  }
+}
